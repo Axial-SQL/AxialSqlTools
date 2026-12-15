@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace AxialSqlTools.QuerySafety
 {
@@ -30,38 +31,198 @@ namespace AxialSqlTools.QuerySafety
             if (string.IsNullOrWhiteSpace(sql)) return result;
 
             var parser = new TSql170Parser(true);
-            TSqlFragment fragment;
-            IList<ParseError> errors;
-            using (var reader = new StringReader(WithoutBatchRepeatCounts(sql, parser))) fragment = parser.Parse(reader, out errors);
-            fragment?.Accept(new ActionVisitor(result));
-            if (errors.Count != 0)
+            var batch = new List<TSqlParserToken>();
+            int goLine = 0;
+            foreach (var token in QueryTokens(parser, sql, result))
             {
-                // Partial analysis still prevents repeat approval when a destructive action is detected.
-                var first = errors[0];
-                result.Limitation = "The query could not be fully checked (SQL syntax or unsupported syntax near line " + first.Line +
-                    "). Review it before running. Repeat approval is unavailable for this execution.";
+                // Only a lexer-recognized GO ends a batch. A later lexical error can otherwise
+                // cause Parse(TextReader) to discard the entire script, including earlier batches.
+                if (token.TokenType == TSqlTokenType.Go || token.TokenType == TSqlTokenType.EndOfFile)
+                {
+                    if (batch.Count != 0) AnalyzeBatch(parser, batch, token, result);
+                    batch.Clear();
+                    goLine = token.Line;
+                    continue;
+                }
+
+                // SSMS executes GO n repeatedly. Inspect the preceding batch just once.
+                bool repeat = token.Line == goLine && (token.TokenType == TSqlTokenType.Integer ||
+                    token.Text.StartsWith("$(", StringComparison.Ordinal));
+                goLine = 0;
+                if (!repeat) batch.Add(token);
             }
             return result;
         }
 
-        private static string WithoutBatchRepeatCounts(string sql, TSqlParser parser)
+        private static void AnalyzeBatch(TSqlParser parser, List<TSqlParserToken> batch, TSqlParserToken end,
+            FatalActionAnalysis result)
         {
-            // GO n is an SSMS batch directive. ScriptDom parses GO, but not its repeat count.
-            // Use tokens so GO-like text inside strings, identifiers and comments is untouched.
-            IList<ParseError> ignored;
-            IList<TSqlParserToken> tokens;
-            using (var reader = new StringReader(sql)) tokens = parser.GetTokenStream(reader, out ignored);
-            char[] text = null;
-            for (int i = 0; i < tokens.Count; i++)
+            // The token-list overload needs an EOF. Keep the original editor coordinates.
+            batch.Add(new TSqlParserToken(TSqlTokenType.EndOfFile, end.Offset, "", end.Line, end.Column));
+            int priorCount = result.Actions.Count;
+            var fragment = parser.Parse(batch, out var errors);
+            fragment?.Accept(new ActionVisitor(result));
+            if (errors.Count != 0) MarkPartial(result, errors[0].Line);
+
+            // SQLCMD can supply a complete statement or a clause like SET $(Assignments).
+            // Inspect only gaps in the parse tree. Errors elsewhere must not turn a parsed,
+            // filtered statement or a procedure body into a warning.
+            if (result.Limitation != null && result.Actions.Count == priorCount && batch.Any(IsVariable))
+                CheckSqlCmdStatements(batch, fragment as TSqlScript, result);
+        }
+
+        private static bool IsVariable(TSqlParserToken token) =>
+            token.TokenType == TSqlTokenType.Identifier && token.Text.Contains("$(");
+
+        private static void CheckSqlCmdStatements(List<TSqlParserToken> batch, TSqlScript script, FatalActionAnalysis result)
+        {
+            var parsed = new Dictionary<int, int>();
+            if (script != null)
+                foreach (var statement in script.Batches.SelectMany(b => b.Statements))
+                    parsed[statement.FirstTokenIndex] = statement.LastTokenIndex;
+
+            for (int i = 0; i < batch.Count - 1; i++)
             {
-                if (tokens[i].TokenType != TSqlTokenType.Go) continue;
-                int j = i + 1;
-                while (j < tokens.Count && tokens[j].TokenType == TSqlTokenType.WhiteSpace) j++;
-                if (j >= tokens.Count || tokens[j].Line != tokens[i].Line || tokens[j].TokenType != TSqlTokenType.Integer) continue;
-                if (text == null) text = sql.ToCharArray();
-                for (int k = 0; k < tokens[j].Text.Length; k++) text[tokens[j].Offset + k] = ' ';
+                var first = batch[i];
+                // A standalone variable can parse as an implicit EXEC.
+                if (IsVariable(first) && first.Text.StartsWith("$(", StringComparison.Ordinal))
+                    result.Actions.Add(new FatalAction { Operation = "Unresolved SQLCMD command",
+                        Target = first.Text, Line = first.Line });
+                if (parsed.TryGetValue(i, out int last) && last >= i)
+                {
+                    i = last;
+                    continue;
+                }
+
+                bool dml = first.TokenType == TSqlTokenType.Update || first.TokenType == TSqlTokenType.Delete ||
+                    first.TokenType == TSqlTokenType.Truncate;
+                // A WHERE inside a subquery does not restrict the outer UPDATE or DELETE.
+                int depth = 0;
+                bool variable = false, filtered = false;
+                for (; i < batch.Count - 1 && batch[i].TokenType != TSqlTokenType.Semicolon; i++)
+                {
+                    var token = batch[i];
+                    if (token.TokenType == TSqlTokenType.LeftParenthesis) depth++;
+                    if (token.TokenType == TSqlTokenType.RightParenthesis) depth--;
+                    if (token.TokenType == TSqlTokenType.Where && depth == 0) filtered = true;
+                    if (IsVariable(token)) variable = true;
+                }
+                if (dml && variable && !filtered)
+                    result.Actions.Add(new FatalAction { Operation = "Possible " + first.Text.ToUpperInvariant(),
+                        Target = "Review SQLCMD substitution", Line = first.Line });
             }
-            return text == null ? sql : new string(text);
+        }
+
+        private static IEnumerable<TSqlParserToken> QueryTokens(TSqlParser parser, string sql, FatalActionAnalysis result)
+        {
+            // A variable can be part of an identifier (dbo.Log_$(Year)). Give the lexer
+            // one identifier, then restore its spelling for alias resolution and display.
+            string source = sql.IndexOf("$(", StringComparison.Ordinal) < 0 ? sql :
+                Regex.Replace(sql, @"\$\([\w.-]+\)", m => new string('_', m.Length));
+
+            using (var reader = new ScriptReader(source))
+            {
+                foreach (var token in reader.Tokens(parser, result))
+                {
+                    if (token.TokenType != TSqlTokenType.EndOfFile)
+                    {
+                        if (!ReferenceEquals(source, sql) && string.CompareOrdinal(sql, token.Offset, token.Text, 0, token.Text.Length) != 0)
+                            token.Text = sql.Substring(token.Offset, token.Text.Length);
+                        if (token.TokenType == TSqlTokenType.SqlCommandIdentifier) token.TokenType = TSqlTokenType.Identifier;
+                        if (token.Text.Contains("$(")) MarkPartial(result, token.Line, true);
+                    }
+                    yield return token;
+                }
+            }
+        }
+
+        // ScriptDom reads ahead. Reposition without copying the rest of the script on each error.
+        private sealed class ScriptReader : TextReader
+        {
+            private const int UnexpectedCharacter = 46010;
+            private static readonly char[] LineBreaks = { '\r', '\n' };
+            private readonly string text;
+            private int position;
+            internal ScriptReader(string text) { this.text = text; }
+            public override int Peek() => position < text.Length ? text[position] : -1;
+            public override int Read() => position < text.Length ? text[position++] : -1;
+
+            internal IEnumerable<TSqlParserToken> Tokens(TSqlParser parser, FatalActionAnalysis result)
+            {
+                int offset = 0, line = 1, column = 1, lastSqlLine = 0, commandLine = 0;
+                while (offset <= text.Length)
+                {
+                    position = offset;
+                    var tokens = parser.GetTokenStream(this, out var errors, offset, line, column);
+                    bool restart = false;
+                    foreach (var token in tokens)
+                    {
+                        var type = token.TokenType;
+                        if (type == TSqlTokenType.EndOfFile)
+                        {
+                            // An unterminated token leaves the final batch incomplete.
+                            if (errors.Count == 0) yield return token;
+                            break;
+                        }
+                        if (type == TSqlTokenType.WhiteSpace) continue;
+                        if (token.Line == commandLine)
+                        {
+                            // A quote in a directive argument must not swallow later SQL.
+                            int newline = token.Text.IndexOfAny(LineBreaks);
+                            if (newline < 0) continue;
+                            offset = token.Offset + newline;
+                            line = token.Line;
+                            column = token.Column + newline;
+                            restart = true;
+                            break;
+                        }
+                        if (type == TSqlTokenType.SingleLineComment || type == TSqlTokenType.MultilineComment) continue;
+                        if (token.Line != lastSqlLine && IsDirective(token))
+                        {
+                            commandLine = token.Line;
+                            MarkPartial(result, token.Line, true);
+                            continue;
+                        }
+                        lastSqlLine = token.Line;
+                        yield return token;
+                    }
+                    if (restart) continue;
+                    if (errors.Count == 0) yield break;
+
+                    var first = errors[0];
+                    MarkPartial(result, first.Line);
+                    if (first.Offset < offset || first.Offset >= text.Length) yield break;
+                    if (first.Line == commandLine)
+                    {
+                        // A path such as :connect Server\Instance can stop the T-SQL lexer.
+                        offset = text.IndexOfAny(LineBreaks, first.Offset);
+                        if (offset < 0) offset = text.Length;
+                        if (offset == first.Offset) yield break;
+                    }
+                    else
+                    {
+                        // Resume only after an unexpected character. Never restart inside an
+                        // unterminated string, comment or quoted identifier.
+                        if (first.Number != UnexpectedCharacter) yield break;
+                        offset = first.Offset + 1;
+                        while (offset < text.Length && text[offset] == text[first.Offset]) offset++;
+                    }
+                    line = first.Line;
+                    column = first.Column + offset - first.Offset;
+                }
+            }
+
+            // Inspect only visible SQL. Never execute a directive or read external files.
+            private bool IsDirective(TSqlParserToken token) => token.TokenType == TSqlTokenType.Colon ||
+                (token.TokenType == TSqlTokenType.Bang && token.Offset + 1 < text.Length && text[token.Offset + 1] == '!');
+        }
+
+        private static void MarkPartial(FatalActionAnalysis result, int line, bool sqlCmd = false)
+        {
+            if (result.Limitation != null) return;
+            string cause = sqlCmd ? "SQLCMD commands or variables" : "SQL syntax or unsupported syntax";
+            result.Limitation = "The query could not be fully checked (" + cause + " near line " + line +
+                "). Review it before running. Repeat approval is unavailable for this execution.";
         }
 
         private sealed class ActionVisitor : TSqlFragmentVisitor
