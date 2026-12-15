@@ -73,10 +73,12 @@ namespace AxialSqlTools
             await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
             if (_templateShell == null)
             {
-                _templateShell = await GetServiceAsync(typeof(SVsShell)) as IVsShell;
-                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
-                if (_templateShell == null)
+                var shell = await GetServiceAsync(typeof(SVsShell)) as IVsShell;
+                if (shell == null)
                     throw new InvalidOperationException("The SSMS shell is not ready for query templates.");
+
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                _templateShell = shell;
             }
             await QueryTemplateUiGate.WaitAsync(YieldToTemplateUiAsync, CanAccessTemplatesUi,
                 token => Task.Delay(250, token), DisposalToken);
