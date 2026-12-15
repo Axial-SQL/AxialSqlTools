@@ -33,7 +33,7 @@ namespace AxialSqlTools
     /// </para>
     /// </remarks>
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [ProvideBindingPath] // Resolve ScottPlot and its managed dependencies from the VSIX folder.
+    [ProvideBindingPath]
     [Guid(AxialSqlToolsPackage.PackageGuidString)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.NoSolution_string, PackageAutoLoadFlags.BackgroundLoad)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.SolutionExists_string, PackageAutoLoadFlags.BackgroundLoad)]
@@ -43,7 +43,7 @@ namespace AxialSqlTools
     [ProvideToolWindow(typeof(SettingsWindow), Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(AboutWindow), Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(ToolWindowGridToEmail), MultiInstances = true, Style = VsDockStyle.MDI, DocumentLikeTool = true, Transient = true)]
-    [ProvideToolWindow(typeof(HealthDashboard_Server), Style = VsDockStyle.MDI)]
+    [ProvideToolWindow(typeof(HealthDashboard_Server), MultiInstances = true, Style = VsDockStyle.MDI, DocumentLikeTool = true, Transient = true)]
     [ProvideToolWindow(typeof(DataCompare.DataCompareWindow), MultiInstances = true, Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(PivotGrid.PivotGridWindow), MultiInstances = true, Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(JobQuickView.JobQuickViewPane), MultiInstances = true, Style = VsDockStyle.MDI, DocumentLikeTool = true, Transient = true)]

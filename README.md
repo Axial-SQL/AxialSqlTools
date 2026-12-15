@@ -46,7 +46,7 @@ Immediately identify open transactions and clearly see when Always Encrypted is 
   
 - **Sort Selected Text**: Sort comma-separated text. The result is horizontal by default. Hold Shift for a vertical list.
 
-- [**Server Health Dashboard**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Server-Health-Dashboard): A quick overview of the server's most important metrics.
+- [**Server Health Dashboard**](docs/ServerHealth.md) helps investigate blocking, waits, storage, availability groups, Agent jobs and backup coverage from Object Explorer.
 
 - [**Table Data Compare**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Table-Data-Compare): Compare tables across SQL Server connections, inspect row and column differences, and generate or apply selected synchronization actions.
   
