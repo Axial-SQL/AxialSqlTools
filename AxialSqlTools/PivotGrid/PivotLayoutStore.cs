@@ -100,6 +100,13 @@ namespace AxialSqlTools.PivotGrid
             lock (Sync)
             {
                 lastError = null;
+                // A quick filter can contain actual result data. Only an explicit named save
+                // may persist its values, even when the filter is too large to serialize.
+                if (request?.Filters?.Length > 0)
+                {
+                    request = request.Copy();
+                    request.Filters = new PivotFilter[0];
+                }
                 if (!ValidateRequest(snapshot, request) || !TryRead(out var store) ||
                     !TrySchema(snapshot, out var schema)) return false;
                 var entry = GetOrCreate(store, schema);
@@ -160,6 +167,8 @@ namespace AxialSqlTools.PivotGrid
                 f.Name,
                 Type = f.DataType?.FullName
             }), Formatting.None);
+            // Keep legacy, display-only schemas compatible while isolating typed NULL semantics.
+            if (snapshot.HasTypedValues) signature = "typed:" + signature;
             using (var hash = SHA256.Create())
                 schema = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(signature))).Replace("-", "");
             return true;

@@ -1,50 +1,46 @@
 # Pivot Grid
 
-Open **Tools > Export Grid to Pivot Table** from a query with completed grid results, or use the same command on the result grid's context menu. Pivot Grid opens in an SSMS document tab and uses a captured snapshot. Applying a layout never re-runs SQL.
+Run a query with **Results to Grid**. When it finishes, click the grid you want and choose **Tools > Export Grid to Pivot Table** or use the grid's context menu. If no grid has focus, the command uses the first populated grid.
 
-## Build a layout
+The new SSMS tab captures the entire grid once. Applying a layout never reruns SQL. To analyze updated results, open Pivot Grid again.
 
-- Search **Available fields**, select a field, then choose **Rows**, **Columns**, or **Values**. Fields can also be dragged into these areas. Double-clicking a catalog field adds it to Rows.
-- Reorder grouping fields with the arrow buttons, Alt+Up/Down, or drag and drop. Moving a field to the other grouping axis removes it from its previous axis. A field can still be both a grouping field and a value.
-- Use **Add measure** to compare several calculations together, such as Sum(Duration), Average(Duration), and Count rows. Each measure has its own aggregation and source field. Numeric calculations offer numeric fields only.
-- Use **Add count** to add a row count. Remove individual measures with their remove button. At least one measure is always retained.
-- **Swap rows/columns** exchanges the grouping axes. **Reset** restores an ungrouped count and clears filters. Both update setup; use Apply to update results.
-- Collapse **Fields and filters** to give the result grid more space.
+## Build a comparison
 
-Use **Apply** or **Ctrl+Enter** to calculate. The summary describes the applied layout. A **Changes pending** message means the controls contain unapplied changes and the grid still shows the previous result. Validation errors, cancelled calculations, and failed calculations retain the last successful result.
+1. Search **Pivot fields** by name or type. Drag a field to **Rows**, **Columns**, **Values** or **Filters**, or select it and press Alt+R, Alt+C, Alt+V or Alt+F.
+2. For example, put Region and Store in **Rows**, Month in **Columns** and Sales in **Values**. Add Sales again to compare Sum and Average. Use Alt+Up or Alt+Down to move a grouping field. **Swap axes** exchanges rows and columns.
+3. Choose **Apply** or press Ctrl+Enter. Pending changes, cancellations and errors leave the last successful result in place. **Revert** discards edits. **Reset** prepares an ungrouped row count and clears filters.
 
-The first opening starts with an ungrouped count, avoiding an expensive automatic grouping on a unique identifier. Later openings restore the last successfully applied layout for exactly matching column names, order, and types.
+**Count rows** includes every matching row. **Count** skips nulls and **Distinct** counts unique non-null values. Numeric fields also support Sum, Average, Minimum and Maximum. Subtotals and grand totals use the underlying records, so a store with more sales contributes more observations to the regional average.
 
-## Filters
+## Filter source rows
 
-Filters apply to source rows before aggregation. Every filter must match (AND).
+All filters must match before aggregation. Click a filter to edit it. To restrict the draft to a cell's row and column groups, right-click the value and choose **Keep only this group**, then **Apply**.
 
-- **Selected values** provides a searchable checklist. Search does not clear hidden selections; **Select all shown** and **Clear shown** affect only values matching the search. At least one value must be selected.
-- **Contains**, **Equals**, and **Does not equal** compare text without case sensitivity. Selected-value checklists match exact displayed values, including case.
-- Numeric fields support equality and greater/less comparisons. Use a period for decimals; scientific notation is supported. Numeric comparisons reject values that cannot be represented exactly as a decimal.
-- **Is NULL** and **Is not NULL** handle missing values explicitly. Ordinary non-null comparisons exclude NULL rows.
-- Click a filter chip to edit it, remove it individually, or use **Clear all**.
+- **Selected values** matches exact values including case. Counts reflect the snapshot before filtering. Search spans all pages and keeps hidden selections. **Select all shown** and **Clear shown** affect only the current page.
+- Text comparisons ignore case. Use a period for numeric decimals. Use **Is NULL** or **Is not NULL** to test for missing values.
 
-The **Advanced** setting controls whether displayed `NULL` text counts as null. SSMS display strings cannot distinguish SQL NULL from literal text `NULL` in text columns. Numeric NULLs always count as null. Empty strings remain separate values.
+Check the capture mode in the tab. **Typed snapshot** distinguishes SQL nulls from the text `NULL`. In **Display text** mode, **Treat displayed NULL as null** controls how ambiguous text is interpreted. Numeric nulls always count as missing. SSMS text and binary display limits still apply in both modes.
 
-## Sort and inspect
+## Read and export the result
 
-Click any result column header to cycle through ascending, descending, and original order. Numeric measures and numeric grouping labels sort numerically. Date/time and boolean grouping fields use their type where their displayed text can be parsed. The sort arrow indicates the active column.
+- With two or more row fields, enable **Group rows with expandable subtotals** to explore each level. Click a column header to cycle through ascending, descending and original order. Sorting keeps children with their parent and the grand total pinned.
+- Choose raw values or percentages of the row, column or grand total. **Running total**, **Change vs previous** and **% change vs previous** follow successive column groups and require at least two groups. Running totals support only sums and non-distinct counts. Missing comparisons and zero denominators appear blank.
+- Choose **Data bars**, **Heatmap** or **Plain** and adjust the displayed decimal places. Hover over a measure for its full value.
+- Double-click a measure or total, or select it and press Enter, to see the filtered source rows for that cell. Calculated views still show the original group. Ctrl+F searches across pages. Ctrl+C copies selected cells on the current page.
+- **Export** writes a static Excel workbook or CSV with the applied calculation, visible rows in sort order, full grouping paths and grand total. Collapsed children are omitted. Use CSV for cell text longer than Excel's 32,767-character limit.
 
-Grouping labels remain frozen and the grand-total row stays pinned at the bottom. Every measure has its own row, column, and grand totals. Average totals are calculated from underlying rows, and distinct-count totals are recomputed over the relevant set rather than added together.
+## Layouts and privacy
 
-Double-click a value or total, press Enter, or use **Show underlying rows**. Drill-down always uses the applied filters and the selected cell's original group, even after sorting or column reordering. Existing page navigation and Ctrl+C copying remain available.
+The first layout is an ungrouped row count. Pivot Grid remembers the last applied setup **without filters** for matching column names, order, types and capture mode.
 
-## Save layouts
+Enter a **Layout** name and choose **Save** to store the current setup, including pending edits. **Load** restores a named setup for review before **Apply**. **Delete** removes it.
 
-Enter a name in **Layout** and choose **Save**. Choose a saved name and **Load** to restore it into setup, then Apply. Saving an existing name asks before replacing it; Delete removes a named layout.
-
-Named layouts and the last applied layout are matched to the exact result schema, including duplicate column positions and data types. Only configuration and filter criteria are saved in the existing per-user settings file. Captured source rows are never persisted. A layout saved before Apply can differ from the currently displayed result.
+Layouts do not store the captured rows. A named layout with filters prompts before saving because the criteria can include sensitive source values in your per-user settings file. Keep exported files and copied cells in an appropriate location for the data.
 
 ## Limits
 
-Existing source snapshot limits remain: up to 1,000,000 rows, 5,000,000 cells, and 64,000,000 characters. Pivot output is bounded to 200 columns, 500,000 cells, and 100,000 aggregation groups across measures, with up to six grouping fields. More measures consume more of these limits. Oversized results fail with guidance instead of silently sampling rows.
+Snapshots accept up to 1,000,000 rows, 5,000,000 cells and 64,000,000 characters. Reduce the source query if capture exceeds these limits. Pivot Grid does not sample.
 
-SSMS display-text truncation still applies. Values outside decimal range or precision require casting or rounding in the source SQL before numeric calculation. Numeric grouping labels retain their full displayed precision when sorting.
+Use up to six grouping fields across both axes. Output is limited to 200 columns, 500,000 cells and 100,000 aggregation groups across measures. Filter rows or reduce the number of groups or measures if necessary. Cast or round values in SQL if a numeric calculation or comparison exceeds decimal precision.
 
-See [regression checks and SSMS validation](../tests/PivotGrid/README.md).
+See [regression checks and Windows verification](../tests/PivotGrid/README.md).

@@ -33,7 +33,13 @@ namespace AxialSqlTools.PivotGrid
     {
         public PivotField[] Fields { get; }
         public string[][] Rows { get; }
-        public PivotSnapshot(PivotField[] fields, string[][] rows) { Fields = fields; Rows = rows; }
+        public bool HasTypedValues { get; }
+        public PivotSnapshot(PivotField[] fields, string[][] rows, bool hasTypedValues = false)
+        {
+            Fields = fields;
+            Rows = rows;
+            HasTypedValues = hasTypedValues;
+        }
     }
 
     internal enum PivotAggregation { CountRows, CountValues, DistinctCount, Sum, Average, Minimum, Maximum }
@@ -92,6 +98,7 @@ namespace AxialSqlTools.PivotGrid
         public int[] Rows { get; set; } = new int[0];
         public int[] Columns { get; set; } = new int[0];
         public PivotMeasure[] Measures { get; set; } = new[] { new PivotMeasure() };
+        public bool IncludeSubtotals { get; set; }
         public bool NullTextIsNull { get; set; } = true;
         public PivotFilter[] Filters { get; set; } = new PivotFilter[0];
 
@@ -100,6 +107,7 @@ namespace AxialSqlTools.PivotGrid
             Rows = Rows == null ? null : (int[])Rows.Clone(),
             Columns = Columns == null ? null : (int[])Columns.Clone(),
             Measures = Measures?.Select(m => m?.Copy()).ToArray(),
+            IncludeSubtotals = IncludeSubtotals,
             NullTextIsNull = NullTextIsNull,
             Filters = Filters?.Select(f => f?.Copy()).ToArray()
         };
@@ -112,16 +120,41 @@ namespace AxialSqlTools.PivotGrid
         public int RowColumnCount => Math.Max(1, request.Rows.Length);
         private readonly PivotSnapshot source;
         private readonly PivotRequest request;
-        private readonly object[][] rowKeys, columnKeys;
-        private readonly Func<string[], bool> matchesFilter;
+        private readonly IReadOnlyList<PivotAxisRow> rows;
+        private readonly ValueKey[] columnKeys;
+        private readonly int[] filteredIndexes;
 
-        public PivotResult(DataTable table, int matchedRows, PivotSnapshot source, PivotRequest request,
-            ValueKey[] rowKeys, ValueKey[] columnKeys)
+        internal PivotResult(DataTable table, PivotSnapshot source, PivotRequest request,
+            IReadOnlyList<PivotAxisRow> rows, ValueKey[] columnKeys, int[] filteredIndexes)
         {
-            Table = table; MatchedRows = matchedRows; this.source = source; this.request = request;
-            this.rowKeys = rowKeys.Select(k => (object[])k.DimKeys.Clone()).ToArray();
-            this.columnKeys = columnKeys.Select(k => (object[])k.DimKeys.Clone()).ToArray();
-            matchesFilter = PivotEngine.CreateFilterMatcher(source, request);
+            Table = table;
+            this.source = source;
+            this.request = request;
+            this.rows = rows;
+            this.columnKeys = columnKeys;
+            this.filteredIndexes = filteredIndexes;
+            MatchedRows = filteredIndexes?.Length ?? source.Rows.Length;
+        }
+
+        // Use the immutable engine order even after a UI sort or collapse.
+        public int RowDepth(int row) => row >= 0 && row < rows.Count ? rows[row].Depth : 0;
+        public int ParentRow(int row) => row >= 0 && row < rows.Count ? rows[row].Parent : -1;
+        public bool IsSubtotal(int row) => row >= 0 && row < rows.Count && rows[row].Depth < request.Rows.Length;
+
+        public object[] GetRowKey(int row)
+        {
+            int depth = RowDepth(row);
+            if (depth == 0) return null;
+            var result = new object[depth];
+            Array.Copy(rows[row].Key.DimKeys, result, depth);
+            return result;
+        }
+
+        public object[] GetColumnKey(int column)
+        {
+            if (column < RowColumnCount) return null;
+            int group = (column - RowColumnCount) / request.Measures.Length;
+            return group < columnKeys.Length ? (object[])columnKeys[group].DimKeys.Clone() : null;
         }
 
         public bool CanDrillDown(int row, int column) => row >= 0 && row < Table.Rows.Count &&
@@ -134,29 +167,31 @@ namespace AxialSqlTools.PivotGrid
         {
             cancellation.ThrowIfCancellationRequested();
             if (!CanDrillDown(row, column)) throw new ArgumentOutOfRangeException(nameof(column), "Select a value or total cell.");
-            var rowKey = row < rowKeys.Length ? rowKeys[row] : null;
-            int pivotColumn = (column - RowColumnCount) / request.Measures.Length;
-            var columnKey = pivotColumn < columnKeys.Length ? columnKeys[pivotColumn] : null;
+            var rowKey = GetRowKey(row);
+            var columnKey = GetColumnKey(column);
             var indexes = new List<int>();
             bool Matches(string[] record, int[] fields, object[] key)
             {
                 if (key == null) return true; // Totals remove the corresponding axis restriction.
-                for (int i = 0; i < fields.Length; i++)
+                for (int i = 0; i < key.Length; i++)
                     if (!Equals(PivotEngine.ReadValue(source, request, record, fields[i]), key[i])) return false;
                 return true;
             }
-            for (int i = 0; i < source.Rows.Length; i++)
+            // Keep original source row numbers without re-parsing every filter
+            // when the user inspects cells in the same result.
+            for (int i = 0; i < MatchedRows; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var record = source.Rows[i];
-                if (matchesFilter(record) && Matches(record, request.Rows, rowKey) &&
-                    Matches(record, request.Columns, columnKey)) indexes.Add(i);
+                int sourceIndex = filteredIndexes == null ? i : filteredIndexes[i];
+                var record = source.Rows[sourceIndex];
+                if (Matches(record, request.Rows, rowKey) && Matches(record, request.Columns, columnKey))
+                    indexes.Add(sourceIndex);
             }
             var labels = new List<string>();
             void Describe(int[] fields, object[] key)
             {
                 if (key == null) return;
-                for (int i = 0; i < fields.Length; i++)
+                for (int i = 0; i < key.Length; i++)
                     labels.Add(source.Fields[fields[i]].Label + " = " + PivotEngine.Label(key[i]));
             }
             Describe(request.Rows, rowKey);
@@ -169,7 +204,7 @@ namespace AxialSqlTools.PivotGrid
         }
     }
 
-    internal sealed class PivotDetails
+    internal sealed partial class PivotDetails
     {
         private readonly PivotSnapshot source;
         private readonly int[] indexes;
@@ -237,7 +272,7 @@ namespace AxialSqlTools.PivotGrid
                     throw new InvalidOperationException(measure.GetLabel(source) + " requires a numeric field.");
             }
             // Parse criteria before any source rows are read, including when the result is empty.
-            CreateFilterMatcher(source, request);
+            CreateFilterMatcher(source, request, validateOnly: true);
         }
 
         public static PivotResult Build(PivotSnapshot source, PivotRequest request, CancellationToken cancellation)
@@ -246,109 +281,136 @@ namespace AxialSqlTools.PivotGrid
             // Keep calculation and drill-down tied to a deep copy of the applied configuration.
             request = request?.Copy();
             Validate(source, request);
-            var dimensions = request.Rows.Concat(request.Columns).ToArray();
+            var rowFields = request.Rows.Select(i => source.Fields[i].Key).ToArray();
+            var columnFields = request.Columns.Select(i => source.Fields[i].Key).ToArray();
+            var dimensions = rowFields.Concat(columnFields).ToArray();
+            var fieldIndexes = request.Rows.Concat(request.Columns).ToDictionary(i => source.Fields[i].Key);
             var matchesFilter = CreateFilterMatcher(source, request);
-            var matchingIndexes = new List<int>();
-            var rowKeys = new HashSet<ValueKey>();
-            var columnKeys = new HashSet<ValueKey>();
-            var groupKeys = new HashSet<ValueKey>();
-            for (int i = 0; i < source.Rows.Length; i++)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var row = source.Rows[i];
-                if (!matchesFilter(row)) continue;
-                rowKeys.Add(new ValueKey(request.Rows.Select(f => ReadValue(source, request, row, f)).ToArray()));
-                columnKeys.Add(new ValueKey(request.Columns.Select(f => ReadValue(source, request, row, f)).ToArray()));
-                groupKeys.Add(new ValueKey(dimensions.Select(f => ReadValue(source, request, row, f)).ToArray()));
-                CheckOutputSize(request, rowKeys.Count, columnKeys.Count);
-                if ((long)groupKeys.Count * request.Measures.Length > MaxGroups)
-                    throw new InvalidOperationException("The pivot has too many groups and values. Add filters, remove values, or choose fields with fewer distinct values.");
-                matchingIndexes.Add(i);
-            }
+            var filteredIndexes = request.Filters.Length == 0 ? null : new List<int>();
 
-            var fieldIndexes = source.Fields.ToDictionary(f => f.Key, f => f.Index);
-            var pivots = new PivotTable[request.Measures.Length];
-            long totalGroups = 0;
-            for (int measureIndex = 0; measureIndex < request.Measures.Length; measureIndex++)
+            // One cube keeps every measure on the same row and column identities.
+            // Cache decimal conversions for this row only. Counts, distinct counts and
+            // dimensions must still read the original strings, including leading zeros.
+            var factories = new List<IAggregatorFactory>();
+            var measures = new Dictionary<string, PivotMeasure>();
+            var numericFields = new Dictionary<int, int>();
+            var measureSlots = new int[request.Measures.Length];
+            // Repeating a measure must not allocate another distinct-value set.
+            var slots = new Dictionary<Tuple<PivotAggregation, int>, int>();
+            for (int i = 0; i < request.Measures.Length; i++)
             {
-                cancellation.ThrowIfCancellationRequested();
-                var measure = request.Measures[measureIndex];
-                // A separate value key prevents numeric conversion from changing a grouping key
-                // when the same field is used both as a dimension and as a measure.
-                const string valueKey = "measureValue";
-                var factory = CreateFactory(measure.Aggregation, valueKey);
-                var cube = new NReco.PivotData.PivotData(dimensions.Select(i => source.Fields[i].Key).ToArray(), factory, true);
-                cube.LazyAdd = false;
-
-                IEnumerable<string[]> ReadRows()
+                var measure = request.Measures[i];
+                var identity = Tuple.Create(measure.Aggregation, measure.Value);
+                if (!slots.TryGetValue(identity, out int slot))
                 {
-                    foreach (int index in matchingIndexes)
+                    slot = slots.Count;
+                    slots.Add(identity, slot);
+                    string key = "m" + i.ToString(CultureInfo.InvariantCulture);
+                    measures.Add(key, measure);
+                    factories.Add(CreateFactory(measure.Aggregation, key));
+                    if (RequiresNumber(measure.Aggregation) && !numericFields.ContainsKey(measure.Value))
+                        numericFields.Add(measure.Value, numericFields.Count);
+                }
+                measureSlots[i] = slot;
+            }
+            var numbers = new object[numericFields.Count];
+            var cube = new NReco.PivotData.PivotData(dimensions, new CompositeAggregatorFactory(factories.ToArray()), true)
+                { LazyAdd = false };
+
+            IEnumerable<string[]> ReadRows()
+            {
+                int groupCount = 0;
+                var columns = new HashSet<ValueKey>();
+                for (int i = 0; i < source.Rows.Length; i++)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    var row = source.Rows[i];
+                    if (filteredIndexes != null)
                     {
-                        cancellation.ThrowIfCancellationRequested();
-                        yield return source.Rows[index];
-                        if (totalGroups + cube.Count > MaxGroups)
-                            throw new InvalidOperationException("The pivot has too many groups and values. Add filters, remove values, or choose fields with fewer distinct values.");
+                        if (!matchesFilter(row)) continue;
+                        filteredIndexes.Add(i);
+                    }
+                    if (numbers.Length != 0) Array.Clear(numbers, 0, numbers.Length);
+                    yield return row;
+                    if (cube.Count == groupCount) continue;
+                    groupCount = cube.Count;
+                    if ((long)groupCount * request.Measures.Length > MaxGroups)
+                        throw new InvalidOperationException("The pivot has too many groups and values. Add filters, remove values, or choose fields with fewer distinct values.");
+                    // Reject overly wide grids before sorting their typed column keys.
+                    // Only new cube groups can introduce another column.
+                    if (request.Columns.Length != 0)
+                    {
+                        var values = new object[request.Columns.Length];
+                        for (int c = 0; c < values.Length; c++) values[c] = ReadValue(source, request, row, request.Columns[c]);
+                        if (columns.Add(new ValueKey(values))) CheckOutputSize(request, 0, columns.Count);
                     }
                 }
-
-                cube.ProcessData(ReadRows(), (record, key) => key == valueKey
-                    ? ReadMeasure(source, request, (string[])record, measure)
-                    : ReadValue(source, request, (string[])record, fieldIndexes[key]));
-                totalGroups += cube.Count;
-                cancellation.ThrowIfCancellationRequested();
-                pivots[measureIndex] = new PivotTable(request.Rows.Select(i => source.Fields[i].Key).ToArray(),
-                    request.Columns.Select(i => source.Fields[i].Key).ToArray(), cube);
             }
 
-            var pivot = pivots[0];
-            var displayedRowKeys = request.Rows.Length == 0 ? new ValueKey[0] : pivot.RowKeys;
-            var displayedColumnKeys = request.Columns.Length == 0 ? new ValueKey[0] : pivot.ColumnKeys;
-            CheckOutputSize(request, displayedRowKeys.Length, displayedColumnKeys.Length);
+            object ReadCell(object record, string key)
+            {
+                var row = (string[])record;
+                if (key[0] == 'f') return ReadValue(source, request, row, fieldIndexes[key]);
+                var measure = measures[key];
+                if (!RequiresNumber(measure.Aggregation)) return ReadValue(source, request, row, measure.Value);
+                int slot = numericFields[measure.Value];
+                if (numbers[slot] == null) numbers[slot] = ReadMeasure(source, request, row, measure);
+                return numbers[slot];
+            }
+
+            cube.ProcessData(ReadRows(), ReadCell);
+            cancellation.ThrowIfCancellationRequested();
+            // Running totals and changes follow the typed column sequence, e.g. 1, 2, 10.
+            var columnOrder = PivotHierarchy.KeyOrder(request.Columns.Select(i => source.Fields[i]).ToArray());
+            var pivot = new PivotTable(rowFields, columnFields, cube, PivotHierarchy.KeyOrder(), columnOrder);
+            CheckOutputSize(request, pivot.RowKeys.Length, pivot.ColumnKeys.Length);
+            var rows = new List<PivotAxisRow>(pivot.RowKeys.Length);
+            foreach (var row in PivotHierarchy.Enumerate(pivot.RowKeys, request.IncludeSubtotals))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                rows.Add(row);
+                CheckOutputSize(request, rows.Count, pivot.ColumnKeys.Length);
+            }
+
             var table = new DataTable { Locale = CultureInfo.InvariantCulture };
             void AddColumn(string caption) => table.Columns.Add(new DataColumn("c" + table.Columns.Count, typeof(object)) { Caption = caption });
             if (request.Rows.Length == 0) AddColumn("Rows");
             else foreach (var i in request.Rows) AddColumn(source.Fields[i].Label);
-            foreach (var key in displayedColumnKeys)
+            var measureLabels = request.Measures.Select(m => m.GetLabel(source)).ToArray();
+            foreach (var key in pivot.ColumnKeys)
             {
                 string groupLabel = string.Join(" | ", key.DimKeys.Select((value, i) =>
                     source.Fields[request.Columns[i]].Label + " = " + Label(value)));
-                foreach (var measure in request.Measures)
-                    AddColumn(groupLabel + " | " + measure.GetLabel(source));
+                foreach (var label in measureLabels) AddColumn(groupLabel + " | " + label);
             }
-            foreach (var measure in request.Measures)
-                AddColumn((request.Columns.Length == 0 ? "" : "Grand total | ") + measure.GetLabel(source));
+            foreach (var label in measureLabels)
+                AddColumn((request.Columns.Length == 0 ? "" : "Grand total | ") + label);
 
-            void AddRow(int? rowIndex)
+            void AddRow(PivotAxisRow row)
             {
                 cancellation.ThrowIfCancellationRequested();
                 var cells = new object[table.Columns.Count];
                 int offset = Math.Max(1, request.Rows.Length);
-                if (rowIndex.HasValue)
-                    Array.Copy(pivot.RowKeys[rowIndex.Value].DimKeys, cells, request.Rows.Length);
-                else
-                {
-                    cells[0] = "Grand total";
-                    for (int i = 1; i < offset; i++) cells[i] = "";
-                }
+                if (row == null) cells[0] = "Grand total";
+                else Array.Copy(row.Key.DimKeys, cells, row.Depth);
+                for (int i = row?.Depth ?? 1; i < offset; i++) cells[i] = "";
+
+                // Partial keys use NReco's totals cache, so a subtotal never sums
+                // displayed averages or counts a distinct item more than once.
                 int outputColumn = offset;
-                for (int column = 0; column < displayedColumnKeys.Length; column++)
-                {
-                    for (int measure = 0; measure < pivots.Length; measure++)
-                    {
-                        cancellation.ThrowIfCancellationRequested();
-                        cells[outputColumn++] = pivots[measure][rowIndex, column].Value;
-                    }
-                }
-                for (int measure = 0; measure < pivots.Length; measure++)
+                for (int column = 0; column <= pivot.ColumnKeys.Length; column++)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    cells[outputColumn++] = pivots[measure][rowIndex, null].Value;
+                    var columnKey = column < pivot.ColumnKeys.Length ? pivot.ColumnKeys[column] : null;
+                    var values = (CompositeAggregator)pivot.GetValue(row?.Key, columnKey);
+                    foreach (int slot in measureSlots) cells[outputColumn++] = values.Aggregators[slot].Value;
                 }
                 table.Rows.Add(cells);
             }
-            for (int row = 0; row < displayedRowKeys.Length; row++) AddRow(row);
+            foreach (var row in rows) AddRow(row);
             AddRow(null);
-            return new PivotResult(table, matchingIndexes.Count, source, request, displayedRowKeys, displayedColumnKeys);
+            cancellation.ThrowIfCancellationRequested();
+            return new PivotResult(table, source, request, rows, pivot.ColumnKeys, filteredIndexes?.ToArray());
         }
 
         private static void CheckOutputSize(PivotRequest request, int rowGroups, int columnGroups)
@@ -363,11 +425,13 @@ namespace AxialSqlTools.PivotGrid
         internal static object ReadValue(PivotSnapshot source, PivotRequest request, string[] row, int index)
         {
             var text = row[index];
-            return NormalizeNull(source.Fields[index], request, text) ?? (object)DBNull.Value;
+            return NormalizeNull(source, source.Fields[index], request.NullTextIsNull, text) ?? (object)DBNull.Value;
         }
 
-        private static string NormalizeNull(PivotField field, PivotRequest request, string text) =>
-            text == null || ((request.NullTextIsNull || field.IsNumeric) && text == "NULL") ? null : text;
+        // Typed snapshots already distinguish a null reference from the literal
+        // string "NULL". Only displayed grid text needs this heuristic.
+        internal static string NormalizeNull(PivotSnapshot source, PivotField field, bool nullTextIsNull, string text) =>
+            !source.HasTypedValues && (nullTextIsNull || field.IsNumeric) && text == "NULL" ? null : text;
 
         private static object ReadMeasure(PivotSnapshot source, PivotRequest request, string[] row, PivotMeasure measure)
         {
@@ -381,7 +445,7 @@ namespace AxialSqlTools.PivotGrid
             return number;
         }
 
-        internal static Func<string[], bool> CreateFilterMatcher(PivotSnapshot source, PivotRequest request)
+        internal static Func<string[], bool> CreateFilterMatcher(PivotSnapshot source, PivotRequest request, bool validateOnly = false)
         {
             var predicates = new List<Func<string[], bool>>();
             foreach (var filter in request.Filters)
@@ -392,7 +456,7 @@ namespace AxialSqlTools.PivotGrid
                     throw new InvalidOperationException("Choose a valid filter operator.");
                 int index = filter.Field;
                 var field = source.Fields[index];
-                Func<string[], string> read = row => NormalizeNull(field, request, row[index]);
+                Func<string[], string> read = row => NormalizeNull(source, field, request.NullTextIsNull, row[index]);
                 if (filter.Operator == PivotFilterOperator.IsNull)
                 {
                     predicates.Add(row => read(row) == null);
@@ -407,8 +471,11 @@ namespace AxialSqlTools.PivotGrid
                 {
                     if (filter.Values == null || filter.Values.Length == 0)
                         throw new InvalidOperationException("Choose values for the " + field.Label + " filter.");
+                    // The builder validates on every edit. Construct the potentially large
+                    // set only during the background build.
+                    if (validateOnly) continue;
                     // Selected values identify the exact displayed groups, including case and null.
-                    var selected = new HashSet<string>(filter.Values.Select(v => NormalizeNull(field, request, v)), StringComparer.Ordinal);
+                    var selected = new HashSet<string>(filter.Values.Select(v => NormalizeNull(source, field, request.NullTextIsNull, v)), StringComparer.Ordinal);
                     predicates.Add(row => selected.Contains(read(row)));
                     continue;
                 }
@@ -422,7 +489,7 @@ namespace AxialSqlTools.PivotGrid
                 bool range = filter.Operator >= PivotFilterOperator.GreaterThan;
                 if (range && !field.IsNumeric)
                     throw new InvalidOperationException("The comparison filter for " + field.Label + " requires a numeric field.");
-                string criterion = NormalizeNull(field, request, filter.Text);
+                string criterion = NormalizeNull(source, field, request.NullTextIsNull, filter.Text);
                 if (criterion == null)
                 {
                     if (range) throw new InvalidOperationException("Enter a number for the " + field.Label + " filter.");

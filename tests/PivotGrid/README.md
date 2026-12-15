@@ -1,54 +1,32 @@
 # Pivot Grid regression checks
 
-Run from the repository root with the .NET 8 SDK:
+From the repository root, run this command with the .NET 8 SDK.
 
 ```powershell
 dotnet run --project tests/PivotGrid/PivotGrid.Regression.csproj --configuration Release
 ```
 
-This console harness exits with a nonzero code on failure. It links the production
-`PivotEngine`, `PivotPresentation` and `PivotLayoutStore` files directly, enforces
-C# 7.3, and uses the actual NReco.PivotData 1.5.1 and Newtonsoft.Json 13.0.3 packages.
-Only the settings file boundary is replaced with an in-memory stub. Tests never
-read or write the user's extension settings or run GitHub workflows.
+The console harness exits with a nonzero code on failure. It links production C# files and uses NReco.PivotData, Newtonsoft.Json and the Open XML SDK. An in-memory settings stub isolates saved layouts from user settings. No SQL connection or SSMS installation is required.
 
-The 20 test groups cover:
+Coverage includes typed value conversion, filters, precision, grouping, subtotals, calculated views, sorting, drill-down searches, layout storage, export, cancellation and size limits. Use the checks below for the SSMS grid integration and WPF interactions.
 
-- All seven aggregations together, weighted averages, distinct grand totals and
-  drill-down identity for every measure, column group and total.
-- Empty inputs, missing intersections, zero/one/two axes and explicit axis order.
-- All filter operators, combined filters, null handling and exact value lists.
-- Applied-request isolation, invalid requests, cancellation and measure-aware
-  output limits.
-- Decimal precision loss and underflow rejection, equivalent numeric formats,
-  and preserving raw grouping keys when the grouped field is also aggregated.
-- Header sorting, stable ties, restoring original order, pinned total exclusion,
-  drill-down identity, decimal38 labels, scientific notation, dates and booleans.
-- Nested pending-change comparison, layout round-trips, schema isolation,
-  case-insensitive preset replacement, corruption preservation and save failures.
+## Manual verification on Windows
 
-Validation during implementation: **20/20 test groups passed** against the real
-packages. The engine, presentation, layout store and all four Pivot Grid WPF
-code-behind files also compiled with Roslyn C# 7.3 against the actual .NET Framework
-4.8 reference assemblies, including WPF, and the packages' .NET Framework DLLs.
-That focused compile generated named fields and event assignments from XAML;
-it stubbed only SSMS host interfaces, package scheduling and theme integration.
-It was a source/API check, not a complete VSIX build or a WPF rendering test.
+Build [AxialSqlTools.sln](../../AxialSqlTools/AxialSqlTools.sln) in Visual Studio 2026 and load the extension in SSMS 22. Run this sample with **Results to Grid**.
 
-For a full build, use the existing solution and required SSMS/Visual Studio
-dependencies on Windows. Workflows remain manually triggered.
+```sql
+SELECT Region, Store, MonthNo, Sales, Customer
+FROM (VALUES
+    ('East', 'A',  2, 10, 'Alice'),
+    ('East', 'A',  2, 20, 'Alice'),
+    ('East', 'B', 10, 60, 'Bob'),
+    ('West', 'C',  2,  0, NULL),
+    ('West', 'C', 10, 50, 'NULL')
+) AS sales(Region, Store, MonthNo, Sales, Customer)
+```
 
-Before release, verify these interactions inside SSMS:
-
-1. Search fields; add, drag, reorder and remove row/column fields; repeat with
-   keyboard controls. Add Count, Sum and Average for the same result set.
-2. Change a field or filter and confirm the pending indicator appears while the
-   prior result remains usable. Apply, cancel and provoke a validation failure.
-3. Sort grouping labels and individual measure columns in both directions; reset
-   sort. Confirm the grand total remains pinned and drilled rows match the cell.
-4. Combine checklist, numeric and NULL filters. Search the checklist, clear only
-   visible selections, remove a filter chip and clear all filters.
-5. Collapse setup, swap axes, reset, save/replace/load/delete a named layout and
-   reopen a result with the same schema to verify the remembered layout.
-6. Check light/dark themes, keyboard focus, narrow document widths and scrolling.
-   Open and close drill-down/filter windows, including during a long calculation.
+1. Open **Tools > Export Grid to Pivot Table**. Reset and apply. Expect **Count rows** to show 5. In a typed snapshot, filtering Customer by **Is NULL** should match only West in month 2. Selecting the literal `NULL` should match only West in month 10. Clear filters.
+2. Use drag and drop and keyboard shortcuts to group by Region then Store, with MonthNo in Columns. Compare Sales sum and average with distinct Customer count. Expand East and check its totals of 90, 30 and 2. Sort both ways, restore order and drill into the East subtotal. Check that all three rows appear.
+3. Keep only Sales sum. Check month 2 precedes 10. For West, expect a running total of 50 in month 10 and a blank percentage change from zero. Collapse East, export both formats and check the visible groups, active calculation and pinned grand total.
+4. Apply a filter and reopen the same source. Confirm the layout returns without criteria. Save a filtered named layout, decline the warning first, then accept on a second attempt. Load, apply and delete the layout. Check that a renamed column isolates layouts.
+5. With a larger grid, test filter selections across pages, search in underlying rows and copy selected cells. Cancel a recalculation and check the previous result remains usable. Check **Revert**, **Swap axes**, narrow tabs, keyboard focus, scrolling, light and dark themes, and closing a tab during capture.

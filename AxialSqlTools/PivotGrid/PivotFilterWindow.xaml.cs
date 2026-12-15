@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Threading;
 
@@ -23,25 +22,31 @@ namespace AxialSqlTools.PivotGrid
         private readonly HashSet<string> selectedValues = new HashSet<string>(StringComparer.Ordinal);
         private readonly PivotFilter existing;
         private CancellationTokenSource valueCancellation;
-        private List<ValueChoice> values = new List<ValueChoice>();
-        private ICollectionView valuesView;
-        private string searchText = "";
+        private const int PageSize = 500;
+        private KeyValuePair<string, int>[] values;
+        private KeyValuePair<string, int>[] matches;
+        private ValueChoice[] page;
+        private int pageIndex;
         private int loadedField = -1;
         private bool updating;
         private bool initialized;
-        private bool loading;
         private bool changingSelection;
         private bool disposed;
         private double valuesHeight = 570;
 
         internal PivotFilter Filter { get; private set; }
 
-        internal PivotFilterWindow(PivotSnapshot snapshot, bool nullTextIsNull, PivotFilter existing = null)
+        internal PivotFilterWindow(PivotSnapshot snapshot, bool nullTextIsNull, PivotFilter existing = null, PivotField initialField = null)
         {
             this.snapshot = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
             this.nullTextIsNull = nullTextIsNull;
             this.existing = existing;
             InitializeComponent();
+            if (existing != null)
+            {
+                Title = "Edit filter";
+                ApplyButton.Content = "Update filter";
+            }
             theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
             searchTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
             {
@@ -50,11 +55,19 @@ namespace AxialSqlTools.PivotGrid
             searchTimer.Tick += SearchTimerTick;
             FieldPicker.ItemsSource = snapshot.Fields;
             FieldPicker.SelectedItem = snapshot.Fields.FirstOrDefault(f => f.Index == existing?.Field)
-                ?? snapshot.Fields.FirstOrDefault();
+                ?? initialField ?? snapshot.Fields.FirstOrDefault();
             TextValue.Text = existing?.Text ?? "";
             SetOperators(existing?.Operator ?? PivotFilterOperator.In);
             initialized = true;
             UpdateEditor();
+            Loaded += FocusEditor;
+        }
+
+        private void FocusEditor(object sender, RoutedEventArgs e)
+        {
+            if (ValuesPanel.Visibility == Visibility.Visible) ValueSearch.Focus();
+            else if (TextPanel.Visibility == Visibility.Visible) { TextValue.Focus(); TextValue.SelectAll(); }
+            else OperatorPicker.Focus();
         }
 
         private PivotField SelectedField => FieldPicker.SelectedItem as PivotField;
@@ -88,14 +101,13 @@ namespace AxialSqlTools.PivotGrid
         private void FieldChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!initialized || updating || disposed) return;
-            valueCancellation?.Cancel();
+            CancelLoading();
+            updating = true;
             loadedField = -1;
-            loading = false;
-            values = new List<ValueChoice>();
-            valuesView = null;
-            ValueList.ItemsSource = null;
+            values = matches = null;
             selectedValues.Clear();
-            ValueSearch.Text = "";
+            ValueSearch.Clear();
+            TextValue.Clear();
             SetOperators(SelectedOperator);
             UpdateEditor();
         }
@@ -115,8 +127,8 @@ namespace AxialSqlTools.PivotGrid
             ValuesPanel.Visibility = selectValues ? Visibility.Visible : Visibility.Collapsed;
             TextPanel.Visibility = !selectValues && !isNull ? Visibility.Visible : Visibility.Collapsed;
             NullHint.Visibility = isNull ? Visibility.Visible : Visibility.Collapsed;
-            MinHeight = selectValues ? 440 : 280;
-            if (wasValues != selectValues) Height = selectValues ? Math.Max(440, valuesHeight) : 300;
+            MinHeight = selectValues ? 440 : 305;
+            if (wasValues != selectValues) Height = selectValues ? Math.Max(440, valuesHeight) : 320;
             TextHint.Text = RequiresNumber(SelectedField, SelectedOperator)
                 ? "Enter a number using a period for decimals. Scientific notation is supported."
                 : SelectedOperator == PivotFilterOperator.Contains
@@ -125,76 +137,77 @@ namespace AxialSqlTools.PivotGrid
             NullHint.Text = SelectedOperator == PivotFilterOperator.IsNull
                 ? "Include rows where this field is NULL."
                 : "Include rows where this field has a non-NULL value.";
-            ApplyButton.IsEnabled = SelectedField != null && (!selectValues || !loading);
-            if (selectValues && SelectedField != null && loadedField != SelectedField.Index && !loading)
-                LoadValuesAsync(SelectedField);
+            CancelLoading();
+            ApplyButton.IsEnabled = SelectedField != null;
+            if (selectValues && SelectedField != null) RefreshValuesAsync();
         }
 
-        private async void LoadValuesAsync(PivotField field)
+        private void CancelLoading()
         {
+            searchTimer.Stop();
             valueCancellation?.Cancel();
+            valueCancellation = null;
+        }
+
+        private void ShowListMessage(string message)
+        {
+            ListMessage.Text = message;
+            ListMessage.Visibility = Visibility.Visible;
+            SelectVisibleButton.IsEnabled = ClearVisibleButton.IsEnabled = false;
+            ApplyButton.IsEnabled = false;
+            Pager.Visibility = Visibility.Collapsed;
+            SelectionInfo.Text = "";
+            ValueList.ItemsSource = null;
+            page = null;
+        }
+
+        private async void RefreshValuesAsync()
+        {
+            if (disposed || SelectedOperator != PivotFilterOperator.In || SelectedField == null) return;
+            CancelLoading();
+            var field = SelectedField;
             var cancellation = new CancellationTokenSource();
             valueCancellation = cancellation;
-            loading = true;
-            ApplyButton.IsEnabled = false;
-            SelectVisibleButton.IsEnabled = ClearVisibleButton.IsEnabled = false;
-            SelectionInfo.Text = "Loading distinct values...";
+            var token = cancellation.Token;
             try
             {
-                bool normalizeNull = nullTextIsNull || field.IsNumeric;
-                var initialSelection = existing != null && existing.Field == field.Index && existing.Operator == PivotFilterOperator.In
-                    ? new HashSet<string>((existing.Values ?? new string[0]).Select(v => Normalize(v, normalizeNull)), StringComparer.Ordinal)
-                    : new HashSet<string>(StringComparer.Ordinal);
-                var distinct = await Task.Run(() =>
+                if (field.Index != loadedField)
                 {
-                    var unique = new HashSet<string>(StringComparer.Ordinal);
-                    for (int row = 0; row < snapshot.Rows.Length; row++)
-                    {
-                        if ((row & 2047) == 0) cancellation.Token.ThrowIfCancellationRequested();
-                        unique.Add(Normalize(snapshot.Rows[row][field.Index], normalizeNull));
-                    }
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    var choices = unique.OrderBy(v => v, StringComparer.CurrentCultureIgnoreCase)
-                        .ThenBy(v => v, StringComparer.Ordinal)
-                        .Select(v => new ValueChoice(v, initialSelection.Contains(v), SelectionChanged)).ToList();
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    return choices;
-                }, cancellation.Token);
-                if (disposed || cancellation.IsCancellationRequested || !ReferenceEquals(valueCancellation, cancellation)) return;
-                values = distinct;
-                loadedField = field.Index;
-                selectedValues.Clear();
-                foreach (var choice in values)
-                    if (choice.IsSelected) selectedValues.Add(choice.Value);
-                valuesView = new ListCollectionView(values);
-                valuesView.Filter = item => MatchesSearch((ValueChoice)item);
-                ValueList.ItemsSource = valuesView;
-                ApplySearch();
+                    ShowListMessage("Counting distinct values...");
+                    var saved = existing != null && existing.Field == field.Index && existing.Operator == PivotFilterOperator.In
+                        ? existing.Values ?? new string[0] : new string[0];
+                    var index = await Task.Run(() => PivotFilterIndex.CountValues(snapshot, field, nullTextIsNull, saved, token), token);
+                    token.ThrowIfCancellationRequested();
+                    values = index;
+                    loadedField = field.Index;
+                    selectedValues.Clear();
+                    foreach (string value in saved) selectedValues.Add(PivotEngine.NormalizeNull(snapshot, field, nullTextIsNull, value));
+                }
+                // Pick up text entered during indexing. Searches after that point can
+                // cancel the background scan without rebuilding the frequency index.
+                string search = ValueSearch.Text;
+                var source = values;
+                var result = search.Length == 0 ? source :
+                    await Task.Run(() => PivotFilterIndex.Search(source, search, token), token);
+                token.ThrowIfCancellationRequested();
+                matches = result;
+                ShowPage(0);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
             {
-                if (!disposed && ReferenceEquals(valueCancellation, cancellation))
+                if (!disposed && !token.IsCancellationRequested)
                 {
-                    SelectionInfo.Text = "Distinct values could not be loaded.";
-                    ShowValidation("Unable to load values: " + ex.Message);
+                    ShowListMessage("Could not load the checklist.");
+                    ShowValidation(ex.Message);
                 }
             }
             finally
             {
-                if (!disposed && ReferenceEquals(valueCancellation, cancellation))
-                {
-                    valueCancellation = null;
-                    loading = false;
-                    bool loaded = loadedField == field.Index;
-                    SelectVisibleButton.IsEnabled = ClearVisibleButton.IsEnabled = loaded;
-                    ApplyButton.IsEnabled = SelectedField != null && (SelectedOperator != PivotFilterOperator.In || loaded);
-                }
+                if (ReferenceEquals(valueCancellation, cancellation)) valueCancellation = null;
                 cancellation.Dispose();
             }
         }
-
-        private static string Normalize(string value, bool normalizeNull) => normalizeNull && value == "NULL" ? null : value;
 
         private static bool IsNumericComparison(PivotFilterOperator operation) =>
             operation == PivotFilterOperator.GreaterThan || operation == PivotFilterOperator.GreaterThanOrEqual ||
@@ -206,29 +219,50 @@ namespace AxialSqlTools.PivotGrid
         private void SearchChanged(object sender, TextChangedEventArgs e)
         {
             if (!initialized || disposed) return;
-            searchTimer.Stop();
+            SearchHint.Visibility = ValueSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (updating || SelectedOperator != PivotFilterOperator.In) return;
+            ClearValidation();
+            if (loadedField < 0 && valueCancellation != null) return;
+            CancelLoading();
+            ShowListMessage("Searching...");
             searchTimer.Start();
         }
 
-        private void SearchTimerTick(object sender, EventArgs e)
-        {
-            searchTimer.Stop();
-            ApplySearch();
-        }
+        private void SearchTimerTick(object sender, EventArgs e) => RefreshValuesAsync();
 
-        private void ApplySearch()
+        private void PreviousClicked(object sender, RoutedEventArgs e) => ShowPage(pageIndex - 1);
+        private void NextClicked(object sender, RoutedEventArgs e) => ShowPage(pageIndex + 1);
+
+        private void ShowPage(int index)
         {
-            searchText = ValueSearch.Text ?? "";
-            valuesView?.Refresh();
+            int pages = Math.Max(1, (matches.Length + PageSize - 1) / PageSize);
+            if (index < 0 || index >= pages) return;
+            pageIndex = index;
+            // Even a million distinct values create at most one page of WPF
+            // bindings, checkboxes, escaped labels and notification delegates.
+            int offset = index * PageSize;
+            page = new ValueChoice[Math.Min(PageSize, matches.Length - offset)];
+            for (int i = 0; i < page.Length; i++)
+            {
+                var pair = matches[offset + i];
+                page[i] = new ValueChoice(pair.Key, pair.Value, selectedValues.Contains(pair.Key), SelectionChanged);
+            }
+            ValueList.ItemsSource = page;
+            if (page.Length > 0) ValueList.ScrollIntoView(page[0]);
+            Pager.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
+            PreviousPage.IsEnabled = index > 0;
+            NextPage.IsEnabled = index < pages - 1;
+            PageInfo.Text = string.Format("{0:N0} / {1:N0}", index + 1, pages);
+            ListMessage.Text = "No matching values";
+            ListMessage.Visibility = page.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            SelectVisibleButton.IsEnabled = ClearVisibleButton.IsEnabled = page.Length != 0;
+            ApplyButton.IsEnabled = true;
             UpdateSelectionInfo();
         }
 
-        private bool MatchesSearch(ValueChoice choice) => string.IsNullOrEmpty(searchText) ||
-            (choice.Value ?? "(NULL)").IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0 ||
-            choice.Display.IndexOf(searchText, StringComparison.OrdinalIgnoreCase) >= 0;
-
         private void SelectionChanged(ValueChoice choice)
         {
+            if (disposed || page == null) return;
             if (choice.IsSelected) selectedValues.Add(choice.Value);
             else selectedValues.Remove(choice.Value);
             if (!changingSelection)
@@ -240,10 +274,8 @@ namespace AxialSqlTools.PivotGrid
 
         private void UpdateSelectionInfo()
         {
-            if (loading && loadedField < 0) return;
-            int shown = valuesView is ListCollectionView view ? view.Count : 0;
-            SelectionInfo.Text = string.Format(CultureInfo.CurrentCulture, "{0:N0} selected of {1:N0} values. {2:N0} shown. Search does not clear selections.",
-                selectedValues.Count, values.Count, shown);
+            SelectionInfo.Text = string.Format(CultureInfo.CurrentCulture, "{0:N0} selected  ·  {1:N0} shown of {2:N0} matching",
+                selectedValues.Count, page.Length, matches.Length);
         }
 
         private void SelectVisibleClicked(object sender, RoutedEventArgs e) => SelectVisible(true);
@@ -251,13 +283,11 @@ namespace AxialSqlTools.PivotGrid
 
         private void SelectVisible(bool select)
         {
-            searchTimer.Stop();
-            ApplySearch();
+            if (page == null) return;
             changingSelection = true;
             try
             {
-                foreach (var choice in values)
-                    if (MatchesSearch(choice)) choice.IsSelected = select;
+                foreach (var choice in page) choice.IsSelected = select;
             }
             finally { changingSelection = false; }
             ClearValidation();
@@ -286,22 +316,28 @@ namespace AxialSqlTools.PivotGrid
             var field = SelectedField;
             if (field == null) { ShowValidation("Choose a field."); return; }
             var operation = SelectedOperator;
-            if (operation == PivotFilterOperator.In && (loading || loadedField != field.Index)) return;
+            if (operation == PivotFilterOperator.In && (page == null || loadedField != field.Index)) return;
             if (operation == PivotFilterOperator.In && selectedValues.Count == 0)
             {
                 ShowValidation("Select at least one value, or cancel to leave this filter unchanged.");
                 ValueList.Focus();
                 return;
             }
-            string comparison = TextValue.Text ?? "";
-            if (RequiresNumber(field, operation) && (comparison != "NULL" || IsNumericComparison(operation)))
+            string comparison = TextPanel.Visibility == Visibility.Visible ? TextValue.Text : "";
+            if (operation == PivotFilterOperator.Contains && comparison.Length == 0)
+            {
+                ShowValidation("Enter the text to find, or choose Is not NULL for every non-NULL value.");
+                TextValue.Focus();
+                return;
+            }
+            if (RequiresNumber(field, operation) && (comparison != "NULL" || snapshot.HasTypedValues || IsNumericComparison(operation)))
             {
                 decimal number;
                 // Use the engine's precision check so high-precision SQL decimals cannot silently round here.
                 comparison = comparison.Trim();
                 if (!PivotEngine.TryParseDecimalExact(comparison, out number))
                 {
-                    ShowValidation("Enter an exactly representable decimal number, using a period for decimals. Round or cast higher-precision values in SQL first.");
+                    ShowValidation("Enter a decimal within range, or cast higher-precision values in SQL first.");
                     TextValue.Focus();
                     TextValue.SelectAll();
                     return;
@@ -313,7 +349,7 @@ namespace AxialSqlTools.PivotGrid
                 Operator = operation,
                 Text = comparison,
                 Values = operation == PivotFilterOperator.In
-                    ? values.Where(v => v.IsSelected).Select(v => v.Value).ToArray() : new string[0]
+                    ? selectedValues.OrderBy(v => v, StringComparer.Ordinal).ToArray() : new string[0]
             };
             DialogResult = true;
         }
@@ -340,12 +376,12 @@ namespace AxialSqlTools.PivotGrid
         {
             if (disposed) return;
             disposed = true;
-            valueCancellation?.Cancel();
-            searchTimer.Stop();
+            CancelLoading();
+            Loaded -= FocusEditor;
             searchTimer.Tick -= SearchTimerTick;
             ValueList.ItemsSource = null;
-            valuesView = null;
-            values.Clear();
+            values = matches = null;
+            page = null;
             selectedValues.Clear();
             theme.Dispose();
         }
@@ -363,6 +399,7 @@ namespace AxialSqlTools.PivotGrid
             private bool isSelected;
             public string Value { get; }
             public string Display { get; }
+            public string Frequency { get; }
             public bool IsSelected
             {
                 get => isSelected;
@@ -375,12 +412,13 @@ namespace AxialSqlTools.PivotGrid
                 }
             }
             public event PropertyChangedEventHandler PropertyChanged;
-            public ValueChoice(string value, bool selected, Action<ValueChoice> selectionChanged)
+            public ValueChoice(string value, int count, bool selected, Action<ValueChoice> selectionChanged)
             {
                 Value = value;
+                Frequency = count == 1 ? "1 row" : count.ToString("N0", CultureInfo.CurrentCulture) + " rows";
                 Display = value == null ? "(NULL)" : value.Length == 0 ? "(Empty string)" :
                     value == "(NULL)" || value == "(Empty string)" ? value + " (text)" :
-                    value.Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+                    value.Replace("\\", "\\\\").Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
                 isSelected = selected;
                 this.selectionChanged = selectionChanged;
             }

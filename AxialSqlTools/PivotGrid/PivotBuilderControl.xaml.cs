@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -29,19 +32,39 @@ namespace AxialSqlTools.PivotGrid
 
         internal event EventHandler ConfigurationChanged;
 
-        private sealed class CatalogField
-        {
-            public PivotField Field { get; set; }
-            public string Label => Field.Label;
-            public string Detail { get; set; }
-            public string Description => Label + " - " + Detail;
-        }
+        private CatalogField[] catalog;
+        private ListCollectionView fieldView;
+        private const string DragFormat = "AxialSqlTools.PivotField";
+        private readonly Stopwatch scrollTimer = new Stopwatch();
+        private PivotField dragging;
+        private Border highlightedZone;
 
-        private sealed class FieldDrag
+        private sealed class CatalogField : INotifyPropertyChanged
         {
-            public PivotBuilderControl Owner { get; set; }
-            public PivotField Field { get; set; }
-            public ListBox Source { get; set; }
+            public PivotField Field { get; }
+            public string Label { get; }
+            public string Symbol { get; }
+            public string Description => Field.Label + " (" + Field.DataType.Name + ")";
+            public string Uses { get; private set; }
+            public event PropertyChangedEventHandler PropertyChanged;
+
+            public CatalogField(PivotField field, bool unique)
+            {
+                Field = field;
+                Label = unique && !string.IsNullOrWhiteSpace(field.Name) ? field.Name : field.Label;
+                Type type = field.DataType;
+                Symbol = field.IsNumeric ? "123" : type == typeof(bool) ? "0/1" :
+                    type == typeof(DateTime) || type == typeof(DateTimeOffset) ? "YMD" :
+                    type == typeof(TimeSpan) ? "h:m" : type == typeof(Guid) ? "ID" :
+                    type == typeof(byte[]) ? "0x" : "Aa";
+            }
+
+            public void SetUses(string uses)
+            {
+                if (Uses == uses) return;
+                Uses = uses;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Uses)));
+            }
         }
 
         private sealed class AggregationChoice
@@ -52,9 +75,8 @@ namespace AxialSqlTools.PivotGrid
 
         private static readonly AggregationChoice[] Aggregations =
         {
-            new AggregationChoice { Value = PivotAggregation.CountRows, Label = "Count rows" },
-            new AggregationChoice { Value = PivotAggregation.CountValues, Label = "Count non-null values" },
-            new AggregationChoice { Value = PivotAggregation.DistinctCount, Label = "Distinct count" },
+            new AggregationChoice { Value = PivotAggregation.CountValues, Label = "Count" },
+            new AggregationChoice { Value = PivotAggregation.DistinctCount, Label = "Distinct" },
             new AggregationChoice { Value = PivotAggregation.Sum, Label = "Sum" },
             new AggregationChoice { Value = PivotAggregation.Average, Label = "Average" },
             new AggregationChoice { Value = PivotAggregation.Minimum, Label = "Minimum" },
@@ -74,6 +96,14 @@ namespace AxialSqlTools.PivotGrid
         {
             if (disposed) throw new ObjectDisposedException(nameof(PivotBuilderControl));
             snapshot = source ?? throw new ArgumentNullException(nameof(source));
+            var names = snapshot.Fields.GroupBy(field => field.Name, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(group => group.Key, group => group.Count(), StringComparer.OrdinalIgnoreCase);
+            catalog = snapshot.Fields.Select(field => new CatalogField(field, names[field.Name] == 1)).ToArray();
+            fieldView = new ListCollectionView(catalog);
+            FieldCatalog.ItemsSource = fieldView;
+            FieldSearch.Text = "";
+            FieldCatalog.SelectedIndex = 0;
+            NullTextIsNull.Visibility = snapshot.HasTypedValues ? Visibility.Collapsed : Visibility.Visible;
             IsEnabled = true;
             SetRequest(new PivotRequest());
         }
@@ -120,8 +150,8 @@ namespace AxialSqlTools.PivotGrid
                 foreach (var filter in request.Filters ?? new PivotFilter[0])
                     if (filter != null && known.ContainsKey(filter.Field) && Enum.IsDefined(typeof(PivotFilterOperator), filter.Operator))
                         filters.Add(filter.Copy());
-                NullTextIsNull.IsChecked = request.NullTextIsNull;
-                BuilderMessage.Text = "Drag fields or use the buttons. Filters use AND.";
+                NullTextIsNull.IsChecked = !snapshot.HasTypedValues && request.NullTextIsNull;
+                BuilderMessage.Text = "Drag a field below or choose a destination.";
                 RenderMeasures();
                 RenderFilters();
                 RefreshCatalog();
@@ -142,36 +172,54 @@ namespace AxialSqlTools.PivotGrid
 
         private void RefreshCatalog()
         {
-            if (snapshot == null) return;
-            int selected = (FieldCatalog.SelectedItem as CatalogField)?.Field.Index ?? -1;
-            string search = FieldSearch.Text ?? "";
-            var items = snapshot.Fields.Where(f => f.Label.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0)
-                .Select(f =>
-                {
-                    var uses = new List<string>();
-                    if (rowFields.Contains(f)) uses.Add("Rows");
-                    if (columnFields.Contains(f)) uses.Add("Columns");
-                    if (measures.Any(m => m.Value == f.Index && m.Aggregation != PivotAggregation.CountRows)) uses.Add("Values");
-                    return new CatalogField
-                    {
-                        Field = f,
-                        Detail = (f.DataType?.Name ?? (f.IsNumeric ? "Number" : "Text")) +
-                            (uses.Count == 0 ? "" : " | " + string.Join(", ", uses))
-                    };
-                }).ToArray();
-            FieldCatalog.ItemsSource = items;
-            FieldCatalog.SelectedItem = items.FirstOrDefault(f => f.Field.Index == selected) ?? items.FirstOrDefault();
+            if (catalog == null) return;
+            var values = new HashSet<int>(measures.Select(m => m.Value));
+            var filtered = new HashSet<int>(filters.Select(f => f.Field));
+            foreach (var item in catalog)
+            {
+                var uses = new List<string>();
+                if (rowFields.Contains(item.Field)) uses.Add("Rows");
+                if (columnFields.Contains(item.Field)) uses.Add("Cols");
+                if (values.Contains(item.Field.Index)) uses.Add("Values");
+                if (filtered.Contains(item.Field.Index)) uses.Add("Filter");
+                item.SetUses(string.Join(" · ", uses));
+            }
             UpdateCatalogButtons();
         }
 
-        private void FieldSearchChanged(object sender, TextChangedEventArgs e) => RefreshCatalog();
+        private void FieldSearchChanged(object sender, TextChangedEventArgs e)
+        {
+            if (fieldView == null || disposed) return;
+            string text = FieldSearch.Text.Trim();
+            var selected = FieldCatalog.SelectedItem;
+            fieldView.Filter = item =>
+            {
+                var field = (CatalogField)item;
+                return field.Field.Label.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    field.Field.DataType.Name.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
+            };
+            FieldCatalog.SelectedItem = selected != null && fieldView.Contains(selected)
+                ? selected : fieldView.IsEmpty ? null : fieldView.GetItemAt(0);
+            if (FieldCatalog.SelectedItem != null) FieldCatalog.ScrollIntoView(FieldCatalog.SelectedItem);
+            SearchHint.Visibility = FieldSearch.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+            ClearSearch.Visibility = FieldSearch.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            EmptySearch.Visibility = fieldView.IsEmpty ? Visibility.Visible : Visibility.Collapsed;
+            UpdateCatalogButtons();
+        }
+
+        private void ClearSearchClicked(object sender, RoutedEventArgs e)
+        {
+            FieldSearch.Clear();
+            FieldSearch.Focus();
+        }
+
         private void CatalogSelectionChanged(object sender, SelectionChangedEventArgs e) => UpdateCatalogButtons();
 
         private void UpdateCatalogButtons()
         {
             if (AddRowsButton == null) return;
             bool selected = FieldCatalog.SelectedItem is CatalogField;
-            AddRowsButton.IsEnabled = AddColumnsButton.IsEnabled = AddValuesButton.IsEnabled = selected;
+            AddRowsButton.IsEnabled = AddColumnsButton.IsEnabled = AddValuesButton.IsEnabled = AddFilterButton.IsEnabled = selected;
         }
 
         private void AddRowsClicked(object sender, RoutedEventArgs e) => AssignSelected(RowAxis);
@@ -191,9 +239,17 @@ namespace AxialSqlTools.PivotGrid
         private void CatalogKeyDown(object sender, KeyEventArgs e)
         {
             Key key = e.Key == Key.System ? e.SystemKey : e.Key;
-            if (Keyboard.Modifiers == ModifierKeys.Alt && (key == Key.R || key == Key.C || key == Key.V))
+            if (sender == FieldSearch && key == Key.Down && Keyboard.Modifiers == ModifierKeys.None && FieldCatalog.SelectedIndex >= 0)
+            {
+                FieldCatalog.ScrollIntoView(FieldCatalog.SelectedItem);
+                FieldCatalog.Focus();
+                (FieldCatalog.ItemContainerGenerator.ContainerFromIndex(FieldCatalog.SelectedIndex) as ListBoxItem)?.Focus();
+                e.Handled = true;
+            }
+            else if (Keyboard.Modifiers == ModifierKeys.Alt && (key == Key.R || key == Key.C || key == Key.V || key == Key.F))
             {
                 if (key == Key.V) AddValuesClicked(sender, e);
+                else if (key == Key.F) AddFilterClicked(sender, e);
                 else AssignSelected(key == Key.R ? RowAxis : ColumnAxis);
                 e.Handled = true;
             }
@@ -225,7 +281,7 @@ namespace AxialSqlTools.PivotGrid
             }
             if (previous < 0 && !other.Contains(field) && rowFields.Count + columnFields.Count >= 6)
             {
-                BuilderMessage.Text = "Choose up to six grouping fields in total. Remove a grouping field before adding another.";
+                BuilderMessage.Text = "Rows and Columns can hold six fields total.";
                 return;
             }
             bool moved = other.Remove(field);
@@ -238,7 +294,7 @@ namespace AxialSqlTools.PivotGrid
             fields.Insert(index, field);
             target.SelectedItem = field;
             target.ScrollIntoView(field);
-            Changed(moved ? "Moved " + field.Name + " to " + AxisName(target) + ". A field can be on only one grouping axis."
+            Changed(moved ? "Moved " + field.Name + " to " + AxisName(target) + "."
                 : (previous >= 0 ? "Reordered " : "Added ") + field.Name + " in " + AxisName(target) + ".");
         }
 
@@ -249,10 +305,10 @@ namespace AxialSqlTools.PivotGrid
             if (RowUpButton == null || ColumnUpButton == null) return;
             RowUpButton.IsEnabled = RowAxis.SelectedIndex > 0;
             RowDownButton.IsEnabled = RowAxis.SelectedIndex >= 0 && RowAxis.SelectedIndex < rowFields.Count - 1;
-            RowRemoveButton.IsEnabled = RowAxis.SelectedItem != null;
+            RowActions.Visibility = rowFields.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             ColumnUpButton.IsEnabled = ColumnAxis.SelectedIndex > 0;
             ColumnDownButton.IsEnabled = ColumnAxis.SelectedIndex >= 0 && ColumnAxis.SelectedIndex < columnFields.Count - 1;
-            ColumnRemoveButton.IsEnabled = ColumnAxis.SelectedItem != null;
+            ColumnActions.Visibility = columnFields.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
             EmptyRows.Visibility = rowFields.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             EmptyColumns.Visibility = columnFields.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -260,7 +316,6 @@ namespace AxialSqlTools.PivotGrid
         private ListBox TaggedAxis(object sender) => (sender as FrameworkElement)?.Tag as string == "Rows" ? RowAxis : ColumnAxis;
         private void MoveUpClicked(object sender, RoutedEventArgs e) => MoveAxis(TaggedAxis(sender), -1);
         private void MoveDownClicked(object sender, RoutedEventArgs e) => MoveAxis(TaggedAxis(sender), 1);
-        private void RemoveAxisClicked(object sender, RoutedEventArgs e) => RemoveAxis(TaggedAxis(sender));
 
         private void MoveAxis(ListBox axis, int offset)
         {
@@ -336,38 +391,94 @@ namespace AxialSqlTools.PivotGrid
             dragStart = e.GetPosition(this);
         }
 
+        private void EndFieldGesture(object sender, MouseButtonEventArgs e)
+        {
+            if (dragging != null) return;
+            dragField = null;
+            dragSource = null;
+        }
+
         private void FieldMouseMove(object sender, MouseEventArgs e)
         {
             if (dragSource == null || dragField == null || e.LeftButton != MouseButtonState.Pressed) return;
             var point = e.GetPosition(this);
             if (Math.Abs(point.X - dragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
                 Math.Abs(point.Y - dragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-            var source = dragSource;
-            var payload = new FieldDrag { Owner = this, Field = dragField, Source = source };
-            dragSource = null;
+            // Keep field data within this control, even if a drag leaves the SSMS document.
+            dragging = dragField;
             dragField = null;
-            DragDrop.DoDragDrop(source, new DataObject(typeof(FieldDrag), payload), DragDropEffects.Copy | DragDropEffects.Move);
+            try
+            {
+                DragDrop.DoDragDrop(dragSource, new DataObject(DragFormat, ""), DragDropEffects.Copy | DragDropEffects.Move);
+            }
+            finally
+            {
+                HighlightZone(null);
+                scrollTimer.Reset();
+                dragging = null;
+                dragSource = null;
+            }
             e.Handled = true;
         }
 
-        private FieldDrag GetDrag(DragEventArgs e)
+        private void HighlightZone(Border zone)
         {
-            var value = e.Data.GetDataPresent(typeof(FieldDrag)) ? e.Data.GetData(typeof(FieldDrag)) as FieldDrag : null;
-            return value?.Owner == this ? value : null;
+            if (highlightedZone == zone) return;
+            highlightedZone?.ClearValue(Border.BorderBrushProperty);
+            highlightedZone = zone;
+            highlightedZone?.SetResourceReference(Border.BorderBrushProperty, "AxialThemeAccentBrush");
         }
 
-        private void AxisDragOver(object sender, DragEventArgs e)
+        private void ScrollAssignments(object sender, MouseWheelEventArgs e)
         {
-            var drag = GetDrag(e);
-            e.Effects = drag == null ? DragDropEffects.None : drag.Source == FieldCatalog ? DragDropEffects.Copy : DragDropEffects.Move;
+            // Axis lists have no scrollbar and should not consume the wheel. Avoid
+            // changing a focused measure while scrolling through the assignment panel.
+            if (Assignments.ScrollableHeight <= 0 || e.Delta == 0) return;
+            var combo = FindParent<ComboBox>(e.OriginalSource as DependencyObject);
+            if (combo?.IsDropDownOpen == true) return;
+            if (e.Delta < 0) Assignments.ScrollToVerticalOffset(Assignments.VerticalOffset + 48);
+            else Assignments.ScrollToVerticalOffset(Assignments.VerticalOffset - 48);
             e.Handled = true;
         }
 
-        private void AxisDrop(object sender, DragEventArgs e)
+        private void ScrollWhileDragging(object sender, DragEventArgs e)
         {
-            var drag = GetDrag(e);
-            if (drag == null) return;
-            var axis = (ListBox)sender;
+            if (dragging == null || (scrollTimer.IsRunning && scrollTimer.ElapsedMilliseconds < 90)) return;
+            double y = e.GetPosition(Assignments).Y;
+            if (y < 15) Assignments.LineUp();
+            else if (y > Assignments.ActualHeight - 15) Assignments.LineDown();
+            scrollTimer.Restart();
+        }
+
+        private void ZoneDragOver(object sender, DragEventArgs e)
+        {
+            var zone = (Border)sender;
+            bool valid = dragging != null && !disposed && e.Data.GetDataPresent(DragFormat, false);
+            HighlightZone(valid ? zone : null);
+            bool copy = dragSource == FieldCatalog || zone == FilterZone || zone == ValueZone;
+            e.Effects = !valid ? DragDropEffects.None : copy ? DragDropEffects.Copy : DragDropEffects.Move;
+            e.Handled = true;
+        }
+
+        private void ZoneLeave(object sender, DragEventArgs e)
+        {
+            if (highlightedZone == sender) HighlightZone(null);
+        }
+
+        private void ZoneDrop(object sender, DragEventArgs e)
+        {
+            if (dragging == null || disposed || !e.Data.GetDataPresent(DragFormat, false)) return;
+            var field = dragging;
+            HighlightZone(null);
+            e.Handled = true;
+            if (sender == FilterZone)
+            {
+                // Do not enter the shell's modal loop inside the OLE drop callback.
+                Dispatcher.BeginInvoke(new Action(() => EditFilterFor(field)));
+                return;
+            }
+            if (sender == ValueZone) { AddMeasure(field); return; }
+            var axis = sender == RowZone ? RowAxis : ColumnAxis;
             var targetItem = FindParent<ListBoxItem>(e.OriginalSource as DependencyObject);
             int index = FieldsFor(axis).Count;
             if (targetItem?.DataContext is PivotField targetField)
@@ -375,44 +486,26 @@ namespace AxialSqlTools.PivotGrid
                 index = FieldsFor(axis).IndexOf(targetField);
                 if (e.GetPosition(targetItem).Y > targetItem.ActualHeight / 2) index++;
             }
-            AssignField(axis, drag.Field, index);
-            e.Handled = true;
-        }
-
-        private void ValuesDragOver(object sender, DragEventArgs e)
-        {
-            e.Effects = GetDrag(e) == null ? DragDropEffects.None : DragDropEffects.Copy;
-            e.Handled = true;
-        }
-
-        private void ValuesDrop(object sender, DragEventArgs e)
-        {
-            var drag = GetDrag(e);
-            if (drag != null) AddMeasure(drag.Field);
-            e.Handled = true;
-        }
-
-        private void AddMeasureClicked(object sender, RoutedEventArgs e)
-        {
-            if (snapshot == null) return;
-            AddMeasure((FieldCatalog.SelectedItem as CatalogField)?.Field ?? snapshot.Fields.FirstOrDefault(f => f.IsNumeric) ?? snapshot.Fields.FirstOrDefault());
+            AssignField(axis, field, index);
         }
 
         private void AddCountClicked(object sender, RoutedEventArgs e)
         {
-            if (measures.Any(m => m.Aggregation == PivotAggregation.CountRows))
-            {
-                BuilderMessage.Text = "Count rows is already included. Add another field to compare additional measures.";
-                return;
-            }
+            if (measures.Count >= PivotEngine.MaxColumns - 1 || measures.Any(m => m.Aggregation == PivotAggregation.CountRows)) return;
             measures.Add(new PivotMeasure { Value = -1, Aggregation = PivotAggregation.CountRows });
             RenderMeasures();
+            RevealLast(MeasureRows);
             Changed("Added Count rows.");
         }
 
         private void AddMeasure(PivotField field)
         {
             if (field == null) return;
+            if (measures.Count >= PivotEngine.MaxColumns - 1)
+            {
+                BuilderMessage.Text = "Remove a measure before adding another.";
+                return;
+            }
             var choices = field.IsNumeric
                 ? new[] { PivotAggregation.Sum, PivotAggregation.Average, PivotAggregation.Minimum, PivotAggregation.Maximum, PivotAggregation.CountValues, PivotAggregation.DistinctCount }
                 : new[] { PivotAggregation.CountValues, PivotAggregation.DistinctCount };
@@ -425,80 +518,115 @@ namespace AxialSqlTools.PivotGrid
             }
             measures.Add(new PivotMeasure { Value = field.Index, Aggregation = available[0] });
             RenderMeasures();
-            Changed("Added a measure for " + field.Name + ".");
+            RevealLast(MeasureRows);
+            Changed("Added " + measures.Last().GetLabel(snapshot) + ".");
+        }
+
+        private Button RemoveButton(string label, RoutedEventHandler handler)
+        {
+            var remove = new Button { Style = (Style)FindResource("Remove"), ToolTip = label };
+            AutomationProperties.SetName(remove, label);
+            remove.Click += handler;
+            return remove;
+        }
+
+        private static void RevealLast(StackPanel panel)
+        {
+            if (panel.Children.Count == 0) return;
+            var last = (FrameworkElement)panel.Children[panel.Children.Count - 1];
+            last.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,
+                new Action(() => { if (last.IsLoaded) last.BringIntoView(); }));
         }
 
         private void RenderMeasures()
         {
             MeasureRows.Children.Clear();
+            AddCountButton.Visibility = measures.Count >= PivotEngine.MaxColumns - 1 || measures.Any(m => m.Aggregation == PivotAggregation.CountRows)
+                ? Visibility.Collapsed : Visibility.Visible;
             foreach (var measure in measures)
             {
-                var row = new Grid { Margin = new Thickness(0, 0, 0, 5) };
-                row.ColumnDefinitions.Add(new ColumnDefinition());
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var inputs = new StackPanel();
-                var aggregation = new ComboBox
+                var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+                bool count = measure.Aggregation == PivotAggregation.CountRows;
+                if (measures.Count > 1 || !count)
                 {
-                    ItemsSource = Aggregations, DisplayMemberPath = "Label", Margin = new Thickness(0, 0, 3, 2),
-                    SelectedItem = Aggregations.First(a => a.Value == measure.Aggregation),
-                    ToolTip = "Aggregation for this measure"
-                };
-                AutomationProperties.SetName(aggregation, "Measure aggregation");
-                var value = new ComboBox { DisplayMemberPath = "Label", Margin = new Thickness(0, 0, 3, 0), ToolTip = "Source field for this measure" };
-                AutomationProperties.SetName(value, "Measure value field");
-                bool refreshing = false;
-                Action refresh = () =>
-                {
-                    refreshing = true;
-                    try
+                    var remove = RemoveButton(measures.Count == 1 ? "Replace with Count rows" : "Remove measure", (s, e) =>
                     {
-                        var available = snapshot.Fields.Where(f => !PivotEngine.RequiresNumber(measure.Aggregation) || f.IsNumeric).ToArray();
-                        value.ItemsSource = available;
-                        value.IsEnabled = measure.Aggregation != PivotAggregation.CountRows;
-                        value.Visibility = value.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-                        value.SelectedItem = available.FirstOrDefault(f => f.Index == measure.Value) ?? available.FirstOrDefault();
-                        measure.Value = measure.Aggregation == PivotAggregation.CountRows ? -1 : (value.SelectedItem as PivotField)?.Index ?? -1;
+                        measures.Remove(measure);
+                        if (measures.Count == 0) measures.Add(new PivotMeasure());
+                        RenderMeasures();
+                        Changed("Updated values.");
+                    });
+                    DockPanel.SetDock(remove, Dock.Right);
+                    row.Children.Add(remove);
+                }
+                if (count)
+                {
+                    row.Children.Add(new TextBlock
+                    {
+                        Text = "Count rows", VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(6, 2, 0, 2), ToolTip = "Counts all rows matching the filters, including NULL values."
+                    });
+                }
+                else
+                {
+                    var aggregation = new ComboBox
+                    {
+                        DisplayMemberPath = "Label", Width = 96, MinHeight = 25, Margin = new Thickness(4, 0, 2, 0),
+                        ToolTip = "Count skips NULL values. Distinct counts unique values."
+                    };
+                    DockPanel.SetDock(aggregation, Dock.Right);
+                    row.Children.Add(aggregation);
+                    var value = new ComboBox
+                    {
+                        DisplayMemberPath = "Label", MinHeight = 25, ItemsSource = catalog,
+                        IsSynchronizedWithCurrentItem = false, SelectedItem = catalog[measure.Value]
+                    };
+                    AutomationProperties.SetName(value, "Measure field");
+                    row.Children.Add(value);
+                    void UpdateAggregation()
+                    {
+                        // Never silently switch to a different column to satisfy an aggregation.
+                        var item = catalog[measure.Value];
+                        value.ToolTip = item.Description;
+                        AutomationProperties.SetName(aggregation, "Aggregation for " + item.Label);
+                        var choices = Aggregations.Where(a => item.Field.IsNumeric || !PivotEngine.RequiresNumber(a.Value)).ToArray();
+                        aggregation.ItemsSource = choices;
+                        aggregation.SelectedItem = choices.FirstOrDefault(a => a.Value == measure.Aggregation) ?? choices[0];
                     }
-                    finally { refreshing = false; }
-                };
-                refresh();
-                aggregation.SelectionChanged += (s, e) =>
-                {
-                    if (!(aggregation.SelectedItem is AggregationChoice choice)) return;
-                    measure.Aggregation = choice.Value;
-                    refresh();
-                    Changed("Measure changed. Apply to update the result.");
-                };
-                value.SelectionChanged += (s, e) =>
-                {
-                    if (refreshing) return;
-                    measure.Value = (value.SelectedItem as PivotField)?.Index ?? -1;
-                    Changed("Measure field changed. Apply to update the result.");
-                };
-                inputs.Children.Add(aggregation);
-                inputs.Children.Add(value);
-                row.Children.Add(inputs);
-                var remove = new Button { Content = "\u00D7", Padding = new Thickness(4, 0, 4, 0), MinWidth = 22, VerticalAlignment = VerticalAlignment.Top, ToolTip = "Remove this measure" };
-                AutomationProperties.SetName(remove, "Remove measure");
-                remove.Click += (s, e) =>
-                {
-                    measures.Remove(measure);
-                    if (measures.Count == 0) measures.Add(new PivotMeasure { Aggregation = PivotAggregation.CountRows, Value = -1 });
-                    RenderMeasures();
-                    Changed("Measure removed. At least one measure is required.");
-                };
-                Grid.SetColumn(remove, 1);
-                row.Children.Add(remove);
+                    UpdateAggregation();
+                    aggregation.SelectionChanged += (s, e) =>
+                    {
+                        if (!(aggregation.SelectedItem is AggregationChoice choice) || choice.Value == measure.Aggregation) return;
+                        measure.Aggregation = choice.Value;
+                        Changed("Changed aggregate to " + choice.Label + ".");
+                    };
+                    value.SelectionChanged += (s, e) =>
+                    {
+                        if (!(value.SelectedItem is CatalogField item)) return;
+                        measure.Value = item.Field.Index;
+                        UpdateAggregation();
+                        Changed("Using " + measure.GetLabel(snapshot) + ".");
+                    };
+                }
                 MeasureRows.Children.Add(row);
             }
         }
 
-        private void AddFilterClicked(object sender, RoutedEventArgs e) => EditFilter(null);
-
-        private void EditFilter(PivotFilter current)
+        private void AddFilterClicked(object sender, RoutedEventArgs e)
         {
-            if (snapshot == null) return;
-            using (var dialog = new PivotFilterWindow(snapshot, NullTextIsNull.IsChecked == true, current))
+            if (FieldCatalog.SelectedItem is CatalogField item) EditFilterFor(item.Field);
+        }
+
+        internal void EditFilterFor(PivotField field)
+        {
+            if (!disposed && snapshot != null && IsEnabled && field != null)
+                EditFilter(null, field);
+        }
+
+        private void EditFilter(PivotFilter current, PivotField initialField = null)
+        {
+            if (snapshot == null || filterWindow != null) return;
+            using (var dialog = new PivotFilterWindow(snapshot, NullTextIsNull.IsChecked == true, current, initialField))
             {
                 filterWindow = dialog;
                 bool? accepted;
@@ -509,7 +637,8 @@ namespace AxialSqlTools.PivotGrid
                 if (index < 0) filters.Add(dialog.Filter.Copy());
                 else filters[index] = dialog.Filter.Copy();
                 RenderFilters();
-                Changed("Filters changed. Every filter must match (AND).");
+                if (index < 0) RevealLast(FilterChips);
+                Changed("Filters changed. All filters must match.");
             }
         }
 
@@ -524,41 +653,48 @@ namespace AxialSqlTools.PivotGrid
         private void RenderFilters()
         {
             FilterChips.Children.Clear();
-            ClearFiltersButton.IsEnabled = filters.Count > 0;
+            ClearFiltersButton.Visibility = filters.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+            FilterHeading.Text = filters.Count > 1 ? "Filters · match all" : "Filters";
             if (filters.Count == 0)
             {
-                FilterChips.Children.Add(new TextBlock { Text = "All source rows", Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
+                FilterChips.Children.Add(new TextBlock
+                {
+                    Text = "Drop a field to filter", Style = (Style)FindResource("Hint")
+                });
                 return;
             }
             foreach (var filter in filters)
             {
-                var chip = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 5, 3) };
-                string label = FilterLabel(filter);
+                var chip = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+                string label = FilterLabel(filter).Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t");
+                var remove = RemoveButton("Remove filter: " + label, (s, e) =>
+                {
+                    filters.Remove(filter);
+                    RenderFilters();
+                    Changed("Filter removed.");
+                });
+                DockPanel.SetDock(remove, Dock.Right);
+                chip.Children.Add(remove);
                 var edit = new Button
                 {
                     Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis },
-                    MaxWidth = 290, ToolTip = label + "\nClick to edit this filter", Padding = new Thickness(6, 3, 6, 3)
+                    Style = (Style)FindResource("Quiet"), ToolTip = label + "\nClick to edit"
                 };
                 AutomationProperties.SetName(edit, "Edit filter: " + label);
                 edit.Click += (s, e) => EditFilter(filter);
                 chip.Children.Add(edit);
-                var remove = new Button { Content = "\u00D7", ToolTip = "Remove filter: " + label, Padding = new Thickness(5, 3, 5, 3) };
-                AutomationProperties.SetName(remove, "Remove filter: " + label);
-                remove.Click += (s, e) => { filters.Remove(filter); RenderFilters(); Changed("Filter removed."); };
-                chip.Children.Add(remove);
                 FilterChips.Children.Add(chip);
             }
         }
 
         private string FilterLabel(PivotFilter filter)
         {
-            var field = snapshot.Fields.FirstOrDefault(f => f.Index == filter.Field);
-            string name = field == null ? "Field" : string.IsNullOrEmpty(field.Name) ||
-                snapshot.Fields.Count(f => string.Equals(f.Name, field.Name, StringComparison.OrdinalIgnoreCase)) > 1
-                ? field.Label : field.Name;
+            string name = catalog[filter.Field].Label;
             switch (filter.Operator)
             {
-                case PivotFilterOperator.In: return name + " is one of " + (filter.Values?.Length ?? 0).ToString(CultureInfo.InvariantCulture) + " values";
+                case PivotFilterOperator.In:
+                    if (filter.Values?.Length == 1) return name + " = " + PivotEngine.Label(filter.Values[0]);
+                    return name + " in " + (filter.Values?.Length ?? 0).ToString(CultureInfo.InvariantCulture) + " values";
                 case PivotFilterOperator.IsNull: return name + " is null";
                 case PivotFilterOperator.IsNotNull: return name + " is not null";
                 case PivotFilterOperator.Equals: return name + " = " + filter.Text;
@@ -591,6 +727,10 @@ namespace AxialSqlTools.PivotGrid
             MeasureRows.Children.Clear();
             FilterChips.Children.Clear();
             FieldCatalog.ItemsSource = null;
+            fieldView = null;
+            catalog = null;
+            dragging = null;
+            HighlightZone(null);
             RowAxis.ItemsSource = ColumnAxis.ItemsSource = null;
             dragSource = null;
             dragField = null;

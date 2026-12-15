@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Data;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 
 namespace AxialSqlTools.PivotGrid
 {
@@ -13,7 +13,7 @@ namespace AxialSqlTools.PivotGrid
         {
             if (ReferenceEquals(a, b)) return true;
             if (a == null || b == null) return false;
-            return a.NullTextIsNull == b.NullTextIsNull &&
+            return a.IncludeSubtotals == b.IncludeSubtotals && a.NullTextIsNull == b.NullTextIsNull &&
                 ArraysEqual(a.Rows, b.Rows, (x, y) => x == y) &&
                 ArraysEqual(a.Columns, b.Columns, (x, y) => x == y) &&
                 ArraysEqual(a.Measures, b.Measures, (x, y) => ReferenceEquals(x, y) ||
@@ -33,47 +33,47 @@ namespace AxialSqlTools.PivotGrid
             return true;
         }
 
-        public static DataRowView[] SortRows(PivotResult result, PivotSnapshot source,
-            PivotRequest applied, int column, ListSortDirection? direction)
+        // Sort siblings together. A global sort would detach children from the subtotal
+        // that owns them. The original row identity is used for every operation.
+        public static int[] Order(PivotResult result, PivotSnapshot source, PivotRequest applied,
+            int column, ListSortDirection? direction, Func<int, int, object> value, CancellationToken token)
         {
-            if (result == null) return new DataRowView[0];
+            token.ThrowIfCancellationRequested();
+            int count = result.Table.Rows.Count - 1;
+            var rows = Enumerable.Range(0, count);
+            if (!direction.HasValue || column < 0 || column >= result.Table.Columns.Count) return rows.ToArray();
 
-            // Return the existing views, never copies of their rows. Drill-down uses the
-            // original DataRow and its index in the engine's table to identify each group.
-            var table = result.Table;
-            var views = table.DefaultView.Cast<DataRowView>().ToDictionary(view => view.Row);
-            var rows = new List<DataRowView>(Math.Max(0, table.Rows.Count - 1));
-            for (int i = 0; i < table.Rows.Count - 1; i++)
+            bool tree = applied.IncludeSubtotals && applied.Rows.Length > 1;
+            SortKey Key(int row)
             {
-                DataRowView view;
-                if (views.TryGetValue(table.Rows[i], out view)) rows.Add(view);
+                token.ThrowIfCancellationRequested();
+                if (column >= result.RowColumnCount) return CreateKey(value(row, column), true, null);
+                int index = tree ? result.RowDepth(row) - 1 : column;
+                var field = source.Fields[applied.Rows[index]];
+                return CreateKey(value(row, index), field.IsNumeric, field.DataType);
             }
+            IEnumerable<int> Sorted(IEnumerable<int> items) => direction == ListSortDirection.Descending
+                ? items.OrderByDescending(Key, SortKeyComparer.Instance)
+                : items.OrderBy(Key, SortKeyComparer.Instance);
+            if (!tree) return Sorted(rows).ToArray();
 
-            // The final engine row is always the pinned grand total, including when a
-            // source grouping label happens to be the literal text 'Grand total'.
-            if (!direction.HasValue || column < 0 || column >= table.Columns.Count) return rows.ToArray();
-
-            PivotField field = null;
-            bool numeric = column >= result.RowColumnCount;
-            if (!numeric && source != null && applied != null && applied.Rows != null && column < applied.Rows.Length)
+            var children = rows.ToLookup(result.ParentRow);
+            var ordered = new List<int>(count);
+            void Append(int parent)
             {
-                int index = applied.Rows[column];
-                if (index >= 0 && index < source.Fields.Length)
+                foreach (int row in Sorted(children[parent]))
                 {
-                    field = source.Fields[index];
-                    numeric = field.IsNumeric;
+                    ordered.Add(row);
+                    if (result.IsSubtotal(row)) Append(row);
                 }
             }
-
-            // Compute keys once. LINQ's stable ordering preserves the original group order
-            // for equal values in both directions, and resets always use the table order.
-            var keyed = rows.Select(row => new KeyValuePair<DataRowView, SortKey>(row,
-                CreateKey(row[column], numeric, field == null ? null : field.DataType)));
-            var sorted = direction == ListSortDirection.Descending
-                ? keyed.OrderByDescending(pair => pair.Value, SortKeyComparer.Instance)
-                : keyed.OrderBy(pair => pair.Value, SortKeyComparer.Instance);
-            return sorted.Select(pair => pair.Key).ToArray();
+            Append(-1);
+            return ordered.ToArray();
         }
+
+        internal static int CompareLabels(object left, object right, PivotField field) =>
+            SortKeyComparer.Instance.Compare(CreateKey(left, field.IsNumeric, field.DataType),
+                CreateKey(right, field.IsNumeric, field.DataType));
 
         private static SortKey CreateKey(object value, bool numeric, Type type)
         {

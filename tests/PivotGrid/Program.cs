@@ -37,6 +37,12 @@ internal static class Program
         Run("Named layouts replace case-insensitively and delete", LayoutNames);
         Run("Corrupt or unsupported layout data is preserved", LayoutCorruption);
         Run("Layout save failures are reported", LayoutSaveFailure);
+        Run("Source row search and paging", DetailsTests.Run);
+        Run("CSV and Excel export", ExportTests.Run);
+        Run("Composite aggregation, subtotals and group identity", EngineTests.Run);
+        Run("Source value handling", CaptureTests.Run);
+        Run("Pivot calculations, hierarchy selection, sorting and export mapping", ViewTests.Run);
+        Run("Filter counts, saved values and search across pages", FilterTests.Run);
         Console.WriteLine("\n" + passed + " passed; " + failed + " failed.");
         return failed == 0 ? 0 : 1;
     }
@@ -271,18 +277,26 @@ internal static class Program
         Throws<InvalidOperationException>(() => PivotEngine.Build(source, request, None));
     }
 
+    private static DataRowView[] SortRows(PivotResult result, PivotSnapshot source,
+        PivotRequest applied, int column, ListSortDirection? direction)
+    {
+        var view = new PivotView(result, source, applied, PivotCalculation.Values, column, direction, None);
+        var rows = result.Table.DefaultView;
+        return view.Order.Select(index => rows[index]).ToArray();
+    }
+
     private static void Sorting()
     {
         var source = Source(); var request = Request(); var result = PivotEngine.Build(source, request, None);
         int sum = result.Table.Columns.Count - request.Measures.Length + 1;
-        var rows = PivotPresentation.SortRows(result, source, request, sum, ListSortDirection.Descending);
+        var rows = SortRows(result, source, request, sum, ListSortDirection.Descending);
         Equal(2, rows.Length); Equal("West", rows[0][0]);
         Sequence(new[] { 4, 5, 6 }, UnderlyingIds(result, result.Table.Rows.IndexOf(rows[0].Row), sum));
         True(ReferenceEquals(rows[0].Row, result.Table.Rows.Cast<DataRow>().Single(row => Equals(row[0], "West"))));
-        var reset = PivotPresentation.SortRows(result, source, request, sum, null);
+        var reset = SortRows(result, source, request, sum, null);
         Sequence(result.Table.Rows.Cast<DataRow>().Take(result.Table.Rows.Count - 1), reset.Select(view => view.Row));
         source.Rows[0][0] = "Grand total"; result = PivotEngine.Build(source, request, None);
-        rows = PivotPresentation.SortRows(result, source, request, 0, ListSortDirection.Ascending);
+        rows = SortRows(result, source, request, 0, ListSortDirection.Ascending);
         True(rows.Any(view => Equals(view[0], "Grand total"))); Equal(result.Table.Rows.Count - 1, rows.Length);
     }
 
@@ -292,11 +306,11 @@ internal static class Program
         var source = new PivotSnapshot(new[] { new PivotField(0, "Number", typeof(decimal)) }, labels.Select(s => new[] { s }).ToArray());
         var request = new PivotRequest { Rows = new[] { 0 }, Measures = new[] { Measure(PivotAggregation.CountRows) } };
         var result = PivotEngine.Build(source, request, None);
-        var sorted = PivotPresentation.SortRows(result, source, request, 0, ListSortDirection.Ascending);
+        var sorted = SortRows(result, source, request, 0, ListSortDirection.Ascending);
         var expected = new object[] { DBNull.Value, "-20", "-3", "0", "2", "2.00", "10", "1e2", "10000000000000000000000000000000000000", "10000000000000000000000000000000000001", "bad" };
         var ties = result.Table.Rows.Cast<DataRow>().Take(result.Table.Rows.Count - 1).Select(r => r[0]).Where(v => Equals(v, "2") || Equals(v, "2.00")).ToArray();
         expected[4] = ties[0]; expected[5] = ties[1]; Sequence(expected, sorted.Select(r => r[0]));
-        var descending = PivotPresentation.SortRows(result, source, request, 0, ListSortDirection.Descending);
+        var descending = SortRows(result, source, request, 0, ListSortDirection.Descending);
         Equal("bad", descending[0][0]); Equal(DBNull.Value, descending[descending.Length - 1][0]);
         Sequence(ties, descending.Where(r => Equals(r[0], "2") || Equals(r[0], "2.00")).Select(r => r[0]));
     }
@@ -312,7 +326,7 @@ internal static class Program
             var source = new PivotSnapshot(new[] { new PivotField(0, "Typed", item.Item1) }, item.Item2.Select(v => new[] { v }).ToArray());
             var request = new PivotRequest { Rows = new[] { 0 }, Measures = new[] { Measure(PivotAggregation.CountRows) } };
             var result = PivotEngine.Build(source, request, None);
-            Sequence(item.Item3, PivotPresentation.SortRows(result, source, request, 0, ListSortDirection.Ascending).Select(r => (string)r[0]));
+            Sequence(item.Item3, SortRows(result, source, request, 0, ListSortDirection.Ascending).Select(r => (string)r[0]));
         }
     }
 
