@@ -1,7 +1,9 @@
-using Microsoft.SqlServer.Management.UI.Grid;
+using IGridControl = Microsoft.SqlServer.Management.UI.Grid.IGridControl;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.Win32;
 using System;
 using System.Data;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -21,6 +23,10 @@ namespace AxialSqlTools.PivotGrid
         private readonly ToolWindowThemeController theme;
         private PivotSnapshot snapshot;
         private PivotResult displayedResult;
+        private PivotRequest appliedRequest;
+        private int sortColumn = -1;
+        private ListSortDirection? sortDirection;
+        private string resultStatus = "";
         private PivotDetailsWindow detailsWindow;
         private DataGrid activeResultGrid;
         private bool syncingScroll;
@@ -62,27 +68,18 @@ namespace AxialSqlTools.PivotGrid
 
         private static readonly IValueConverter ColumnWidth = new ColumnWidthConverter();
 
-        private sealed class AggregationChoice
-        {
-            public string Label { get; set; }
-            public PivotAggregation Value { get; set; }
-        }
-
         public PivotGridWindowControl()
         {
             InitializeComponent();
             theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
-            AggregationBox.ItemsSource = new[]
+            Builder.ConfigurationChanged += BuilderChanged;
+            foreach (PivotCalculation mode in Enum.GetValues(typeof(PivotCalculation)))
             {
-                new AggregationChoice { Label = "Count rows", Value = PivotAggregation.CountRows },
-                new AggregationChoice { Label = "Count non-null values", Value = PivotAggregation.CountValues },
-                new AggregationChoice { Label = "Distinct count", Value = PivotAggregation.DistinctCount },
-                new AggregationChoice { Label = "Sum", Value = PivotAggregation.Sum },
-                new AggregationChoice { Label = "Average", Value = PivotAggregation.Average },
-                new AggregationChoice { Label = "Minimum", Value = PivotAggregation.Minimum },
-                new AggregationChoice { Label = "Maximum", Value = PivotAggregation.Maximum }
-            };
-            AggregationBox.SelectedIndex = 0;
+                var item = new ComboBoxItem { Content = PivotView.Name(mode) };
+                ToolTipService.SetShowOnDisabled(item, true);
+                Calculation.Items.Add(item);
+            }
+            Calculation.SelectedIndex = 0;
         }
 
         internal Task LoadGridAsync(IGridControl grid)
@@ -92,14 +89,16 @@ namespace AxialSqlTools.PivotGrid
                 snapshot = await PivotGridSnapshot.CaptureAsync(grid, token,
                     (done, total) => Status.Text = string.Format("Copying grid: {0:N0} / {1:N0} rows...", done, total));
                 if (disposed) return;
-                SourceInfo.Text = string.Format("{0:N0} rows, {1:N0} columns. Choose grouping fields, then Apply. The source query is not re-run.",
-                    snapshot.Rows.Length, snapshot.Fields.Length);
-                RowFields.ItemsSource = snapshot.Fields;
-                ColumnFields.ItemsSource = snapshot.Fields;
-                FilterField.ItemsSource = new[] { new PivotField(-1, "(No filter)", typeof(string)) }.Concat(snapshot.Fields).ToArray();
-                FilterField.SelectedIndex = 0;
-                RowFields.SelectedItem = snapshot.Fields.FirstOrDefault(f => !f.IsNumeric) ?? snapshot.Fields[0];
-                UpdateValueFields();
+                SourceInfo.Text = string.Format("{0:N0} rows   /   {1:N0} fields   /   {2:t}   /   {3}",
+                    snapshot.Rows.Length, snapshot.Fields.Length, DateTime.Now, snapshot.HasTypedValues ? "Typed snapshot" : "Display text");
+                SourceInfo.ToolTip = SourceInfo.Text + Environment.NewLine +
+                    (snapshot.HasTypedValues ? "SQL nulls are distinct. Text and binary display limits still apply."
+                        : "This grid exposes display text only. Text truncation and NULL ambiguity apply.") +
+                    " No SQL is re-executed.";
+                Builder.Initialize(snapshot);
+                var remembered = PivotLayoutStore.GetLast(snapshot);
+                if (remembered != null) SetDraft(remembered);
+                RefreshLayoutNames();
                 await BuildAsync(token);
             });
         }
@@ -108,73 +107,222 @@ namespace AxialSqlTools.PivotGrid
             AxialSqlToolsPackage.PackageInstance.JoinableTaskFactory.RunAsync(() => RunAsync(BuildAsync))
                 .FileAndForget("AxialSqlTools/PivotGrid/Apply");
 
+        private double panelWidth = 329;
+        private void ControlSizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (FieldsColumn != null) FieldsColumn.MaxWidth = Math.Max(295, ActualWidth - 315);
+            if (e.HeightChanged) ScheduleBands();
+        }
+
+        private void FieldsClicked(object sender, RoutedEventArgs e) => ShowFields(!SidePanel.IsVisible);
+
+        private void ShowFields(bool show)
+        {
+            if (!show && FieldsColumn.ActualWidth >= 295) panelWidth = FieldsColumn.ActualWidth;
+            SidePanel.Visibility = Splitter.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            SplitterColumn.Width = new GridLength(show ? 5 : 0);
+            FieldsColumn.MinWidth = show ? 295 : 0;
+            FieldsColumn.Width = new GridLength(show ? panelWidth : 0);
+            FieldsLabel.Text = show ? "Hide fields" : "Show fields";
+        }
+
+        private PivotRequest Draft()
+        {
+            var draft = Builder.GetRequest();
+            draft.IncludeSubtotals = Subtotals.IsChecked == true;
+            return draft;
+        }
+
+        private void SetDraft(PivotRequest request)
+        {
+            Subtotals.IsChecked = request.IncludeSubtotals;
+            Builder.SetRequest(request);
+        }
+
+        private void SubtotalsChanged(object sender, RoutedEventArgs e) => BuilderChanged(sender, e);
+        private void RevertClicked(object sender, RoutedEventArgs e)
+        {
+            if (appliedRequest != null) SetDraft(appliedRequest);
+        }
+
+        private void ControlKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control && ApplyButton.IsEnabled)
+            {
+                e.Handled = true;
+                ApplyClicked(sender, e);
+            }
+        }
+
         private async Task BuildAsync(CancellationToken token)
         {
             if (snapshot == null) return;
-            var request = new PivotRequest
-            {
-                Rows = RowFields.SelectedItems.Cast<PivotField>().OrderBy(f => f.Index).Select(f => f.Index).ToArray(),
-                Columns = ColumnFields.SelectedItems.Cast<PivotField>().OrderBy(f => f.Index).Select(f => f.Index).ToArray(),
-                Value = (ValueField.SelectedItem as PivotField)?.Index ?? -1,
-                Aggregation = ((AggregationChoice)AggregationBox.SelectedItem).Value,
-                NullTextIsNull = NullTextIsNull.IsChecked == true,
-                FilterField = (FilterField.SelectedItem as PivotField)?.Index ?? -1,
-                FilterText = FilterText.Text
-            };
+            var request = Draft();
+            PivotEngine.Validate(snapshot, request);
+            Builder.IsEnabled = false;
             var source = snapshot;
-            displayedResult = null;
-            // Clear previous results so a failed/cancelled Apply cannot look like current statistics.
-            ResultGrid.ItemsSource = TotalGrid.ItemsSource = null;
-            ResultGrid.Columns.Clear();
-            TotalGrid.Columns.Clear();
-            activeResultGrid = null;
             Status.Text = "Calculating pivot...";
             var elapsed = Stopwatch.StartNew();
-            var result = await Task.Run(() => PivotEngine.Build(source, request, token), token);
+            var previous = view;
+            var mode = previous?.Calculation ?? PivotCalculation.Values;
+            var sheet = await Task.Run(() =>
+            {
+                var result = PivotEngine.Build(source, request, token);
+                int sort = -1;
+                if (previous != null && sortColumn >= 0 && previous.Tree == (request.IncludeSubtotals && request.Rows.Length > 1))
+                {
+                    string old = previous.Result.Table.Columns[sortColumn].Caption;
+                    sort = result.Table.Columns.Cast<DataColumn>().Where(c => c.Caption == old)
+                        .Select(c => c.Ordinal).DefaultIfEmpty(-1).First();
+                }
+                // A new layout can remove the column axis or introduce a non-additive measure.
+                // Always show the valid underlying result even if the old comparison no longer fits.
+                if (!PivotView.Supports(result, request, mode)) mode = PivotCalculation.Values;
+                return new PivotView(result, source, request, mode, sort, sort < 0 ? null : sortDirection, token);
+            }, token);
             token.ThrowIfCancellationRequested();
             if (disposed) return;
-            var textStyle = CreateTextStyle(false);
-            var numericStyle = CreateTextStyle(true);
-            var view = result.Table.DefaultView;
-            var totalRow = view[view.Count - 1];
-            var valueCellStyle = CreateCellStyle(this, false, totalRow);
-            var groupingCellStyle = CreateCellStyle(this, true, totalRow);
-            int rowColumnCount = Math.Max(1, request.Rows.Length);
-            foreach (DataColumn column in result.Table.Columns)
+            DisplayResult(sheet, sheet.InitialSort, sheet.InitialSort < 0 ? null : sortDirection, true);
+            resultStatus = string.Format("{0:N0} of {1:N0} rows   /   {2:N0} groups   /   {3:N2} s",
+                displayedResult.MatchedRows, source.Rows.Length, sheet.TotalIndex, elapsed.Elapsed.TotalSeconds);
+            if (previous != null && previous.Calculation != mode) resultStatus += "   /   Comparison reset for the new layout.";
+            Status.Text = resultStatus;
+            var warning = await Task.Run(() => PivotLayoutStore.SaveLast(source, request) ? null : PivotLayoutStore.LastError);
+            if (!disposed && warning != null) Status.Text += " Layout could not be remembered. " + warning;
+        }
+
+        private string FieldName(int index)
+        {
+            var field = snapshot.Fields[index];
+            return string.IsNullOrEmpty(field.Name) || snapshot.Fields.Count(f =>
+                string.Equals(f.Name, field.Name, StringComparison.OrdinalIgnoreCase)) > 1 ? field.Label : field.Name;
+        }
+
+        private string DescribeRequest(PivotRequest request)
+        {
+            string Axis(int[] fields) => string.Join(" / ", fields.Select(FieldName));
+            string rows = request.Rows.Length == 0 ? "All rows" : Axis(request.Rows);
+            string columns = request.Columns.Length == 0 ? "" : "   by   " + Axis(request.Columns);
+            string filters = request.Filters.Length == 0 ? "" : "   |   " + string.Join("  +  ",
+                request.Filters.Select(f => PivotEngine.DescribeFilter(snapshot, f)));
+            return rows + columns + filters;
+        }
+
+        private void BuilderChanged(object sender, EventArgs e)
+        {
+            if (disposed || snapshot == null) return;
+            if (operation == null)
             {
-                bool numeric = column.Ordinal >= rowColumnCount ||
-                    (column.Ordinal < request.Rows.Length && source.Fields[request.Rows[column.Ordinal]].IsNumeric);
-                var gridColumn = new DataGridTextColumn
-                {
-                    Header = column.Caption,
-                    Binding = new Binding("[" + column.ColumnName + "]")
-                        { Mode = BindingMode.OneWay, Converter = CellDisplay, ConverterParameter = numeric, TargetNullValue = "(NULL)" },
-                    ElementStyle = numeric ? numericStyle : textStyle,
-                    CellStyle = column.Ordinal < rowColumnCount ||
-                        (request.Columns.Length > 0 && column.Ordinal == result.Table.Columns.Count - 1)
-                        ? groupingCellStyle : valueCellStyle,
-                    Width = new DataGridLength(150)
-                };
-                ResultGrid.Columns.Add(gridColumn);
-                var totalColumn = new DataGridTextColumn
-                {
-                    Header = gridColumn.Header,
-                    Binding = gridColumn.Binding,
-                    ElementStyle = gridColumn.ElementStyle,
-                    CellStyle = groupingCellStyle
-                };
-                // Follow rendered widths, including drag resizing and automatic sizing.
-                BindingOperations.SetBinding(totalColumn, DataGridColumn.WidthProperty,
-                    new Binding(nameof(DataGridColumn.ActualWidth))
-                        { Source = gridColumn, Mode = BindingMode.OneWay, Converter = ColumnWidth });
-                TotalGrid.Columns.Add(totalColumn);
+                Status.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeForegroundBrush");
+                Status.Text = resultStatus;
             }
-            ResultGrid.FrozenColumnCount = TotalGrid.FrozenColumnCount = rowColumnCount;
-            TotalGrid.ItemsSource = new[] { totalRow };
-            displayedResult = result;
-            ApplyValueSort();
-            Status.Text = string.Format("{0:N0} matching rows. {1:N0} pivot rows including grand total. Calculated in {2:N2}s. Double-click a value or total to see underlying rows. Ctrl+C copies selected cells.",
-                result.MatchedRows, result.Table.Rows.Count, elapsed.Elapsed.TotalSeconds);
+            UpdatePendingState();
+        }
+
+        private void UpdatePendingState()
+        {
+            if (disposed || snapshot == null) return;
+            string validation = null;
+            PivotRequest draft = null;
+            try
+            {
+                draft = Draft();
+                PivotEngine.Validate(snapshot, draft);
+            }
+            catch (Exception ex) { validation = ex.Message; }
+            bool pending = !PivotPresentation.RequestsEqual(appliedRequest, draft);
+            RevertButton.Visibility = pending && displayedResult != null && operation == null ? Visibility.Visible : Visibility.Collapsed;
+            ApplyButton.IsEnabled = operation == null && validation == null && (pending || displayedResult == null);
+            PendingState.SetResourceReference(TextBlock.ForegroundProperty,
+                validation == null ? (pending ? "AxialThemeLinkBrush" : "AxialThemeForegroundBrush") : "AxialThemeStatusErrorBrush");
+            PendingState.Text = validation != null
+                ? validation
+                : operation != null ? "Working..."
+                : pending ? (displayedResult == null ? "Ready to apply." : "Unapplied changes")
+                : "Applied";
+        }
+
+        private void RefreshLayoutNames()
+        {
+            string name = LayoutNames.Text;
+            LayoutNames.ItemsSource = PivotLayoutStore.GetLayouts(snapshot).Select(l => l.Name).ToArray();
+            LayoutNames.Text = name;
+        }
+
+        private void ShowLayoutError(string fallback)
+        {
+            Status.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeStatusErrorBrush");
+            Status.Text = string.IsNullOrEmpty(PivotLayoutStore.LastError) ? fallback : PivotLayoutStore.LastError;
+        }
+
+        private void LoadLayoutClicked(object sender, RoutedEventArgs e)
+        {
+            var layouts = PivotLayoutStore.GetLayouts(snapshot);
+            var layout = layouts.FirstOrDefault(l => string.Equals(l.Name, LayoutNames.Text.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (layout == null) { ShowLayoutError("Choose a saved layout for these result columns."); return; }
+            SetDraft(layout.Request.Copy());
+            ShowFields(true);
+        }
+
+        private void SaveLayoutClicked(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var request = Draft();
+                PivotEngine.Validate(snapshot, request);
+                string name = LayoutNames.Text.Trim();
+                var layouts = PivotLayoutStore.GetLayouts(snapshot);
+                if (name.Length == 0) { Status.Text = "Enter a name for the layout."; LayoutNames.Focus(); return; }
+                bool replace = layouts.Any(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (replace || request.Filters.Length > 0)
+                {
+                    string question = (replace ? "Replace saved layout '" : "Save layout '") + name + "'?";
+                    if (request.Filters.Length > 0)
+                        question += Environment.NewLine + "This will store the filter values in your local settings.";
+                    if (MessageBox.Show(question, "Pivot Grid", MessageBoxButton.YesNo,
+                        MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                }
+                if (!PivotLayoutStore.SaveNamed(snapshot, name, request)) { ShowLayoutError("Could not save the layout."); return; }
+                RefreshLayoutNames();
+                LayoutNames.Text = name;
+                Status.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeForegroundBrush");
+                Status.Text = ApplyButton.IsEnabled ? "Layout saved. Apply to update the grid." : "Layout saved.";
+            }
+            catch (Exception ex)
+            {
+                Status.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeStatusErrorBrush");
+                Status.Text = ex.Message;
+            }
+        }
+
+        private void DeleteLayoutClicked(object sender, RoutedEventArgs e)
+        {
+            string name = LayoutNames.Text.Trim();
+            if (!PivotLayoutStore.GetLayouts(snapshot).Any(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)))
+            { ShowLayoutError("Choose a saved layout to delete."); return; }
+            if (MessageBox.Show("Delete saved layout '" + name + "'?", "Pivot Grid", MessageBoxButton.YesNo,
+                MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!PivotLayoutStore.DeleteNamed(snapshot, name)) { ShowLayoutError("Could not delete the layout."); return; }
+            LayoutNames.Text = "";
+            RefreshLayoutNames();
+            Status.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeForegroundBrush");
+            Status.Text = "Saved layout deleted.";
+        }
+
+        private void SwapAxesClicked(object sender, RoutedEventArgs e)
+        {
+            var request = Draft();
+            var rows = request.Rows;
+            request.Rows = request.Columns;
+            request.Columns = rows;
+            Builder.SetRequest(request);
+        }
+
+        private void ResetClicked(object sender, RoutedEventArgs e)
+        {
+            SetDraft(new PivotRequest { IncludeSubtotals = true });
+            LayoutNames.Text = "";
+            ShowFields(true);
         }
 
         private static ScrollViewer GetScrollViewer(DataGrid grid)
@@ -187,42 +335,102 @@ namespace AxialSqlTools.PivotGrid
         {
             if (syncingScroll || disposed || ResultGrid == null || TotalGrid == null) return;
             var sourceGrid = sender as DataGrid;
-            if (sourceGrid == null) return;
+            if (sourceGrid == null ||
+                (e.HorizontalChange == 0 && e.ExtentWidthChange == 0 && e.ViewportWidthChange == 0)) return;
             var source = GetScrollViewer(sourceGrid);
             // Ignore scroll events from child controls.
             if (source == null || e.OriginalSource != source) return;
+            if (e.ExtentWidthChange != 0 || e.ViewportWidthChange != 0) ScheduleBands();
+            bandOffset.X = -source.HorizontalOffset;
+            if (Totals.Visibility != Visibility.Visible) return;
             var target = GetScrollViewer(sourceGrid == ResultGrid ? TotalGrid : ResultGrid);
-            if (target == null) return;
+            if (target == null || Math.Abs(target.HorizontalOffset - source.HorizontalOffset) < 0.5) return;
             syncingScroll = true;
             try { target.ScrollToHorizontalOffset(source.HorizontalOffset); }
             finally { syncingScroll = false; }
         }
 
-        private void ResultColumnReordered(object sender, DataGridColumnEventArgs e)
+        private void StartAction(string name, Func<CancellationToken, Task> action)
         {
-            if (TotalGrid.Columns.Count != ResultGrid.Columns.Count) return;
-            foreach (var column in ResultGrid.Columns.OrderBy(c => c.DisplayIndex))
-                TotalGrid.Columns[ResultGrid.Columns.IndexOf(column)].DisplayIndex = column.DisplayIndex;
+            AxialSqlToolsPackage.PackageInstance.JoinableTaskFactory.RunAsync(() => RunAsync(action))
+                .FileAndForget("AxialSqlTools/PivotGrid/" + name);
         }
 
-        private void ValueSortChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        private void ResultSorting(object sender, DataGridSortingEventArgs e)
         {
-            if (displayedResult != null) ApplyValueSort();
+            e.Handled = true;
+            if (view == null || operation != null) return;
+            int column = ((Header)e.Column.Header).Index;
+            ListSortDirection? direction = ListSortDirection.Ascending;
+            if (sortColumn == column && sortDirection.HasValue)
+                direction = sortDirection == ListSortDirection.Ascending ? (ListSortDirection?)ListSortDirection.Descending : null;
+            var sheet = view;
+            StartAction("Sort", async token =>
+            {
+                Status.Text = "Sorting groups...";
+                var sorted = await Task.Run(() => sheet.Sort(column, direction, token), token);
+                token.ThrowIfCancellationRequested();
+                sortColumn = direction.HasValue ? column : -1;
+                sortDirection = direction;
+                order = sorted;
+                ShowRows();
+                Status.Text = resultStatus;
+            });
         }
 
-        private void ApplyValueSort()
+        private void CalculationChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (displayedResult == null) return;
-            // Reorder only the presentation. Keep DataRows and engine row-key indexes intact
-            // so drill-down still resolves the selected group after sorting.
-            var view = displayedResult.Table.DefaultView;
-            int valueColumn = displayedResult.Table.Columns.Count - 1;
-            var rows = view.Cast<DataRowView>().Take(view.Count - 1);
-            Func<DataRowView, decimal?> value = row => row[valueColumn] == DBNull.Value
-                ? (decimal?)null : Convert.ToDecimal(row[valueColumn], CultureInfo.InvariantCulture);
-            if (ValueSort.SelectedIndex == 1) rows = rows.OrderBy(value);
-            else if (ValueSort.SelectedIndex == 2) rows = rows.OrderByDescending(value);
-            ResultGrid.ItemsSource = rows.ToArray();
+            if (view == null || changingView || operation != null || Calculation.SelectedIndex < 0) return;
+            var calculation = (PivotCalculation)Calculation.SelectedIndex;
+            var current = view;
+            if (calculation == current.Calculation) return;
+            StartAction("Calculate", async token =>
+            {
+                Status.Text = "Updating values...";
+                try
+                {
+                    var next = await Task.Run(() => new PivotView(current.Result, current.Source,
+                        current.Request, calculation, sortColumn, sortDirection, token), token);
+                    token.ThrowIfCancellationRequested();
+                    DisplayResult(next, sortColumn, sortDirection, false);
+                    Status.Text = resultStatus + (calculation == PivotCalculation.Values ? "" :
+                        "   /   Drill-down shows the original cell's source rows.");
+                }
+                finally
+                {
+                    if (!disposed) Calculation.SelectedIndex = (int)view.Calculation;
+                }
+            });
+        }
+
+        private void AppearanceChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (view != null && operation == null && !disposed) BuildColumns(false);
+        }
+
+        private void ExportClicked(object sender, RoutedEventArgs e)
+        {
+            if (view == null || operation != null) return;
+            var dialog = new SaveFileDialog
+            {
+                FileName = "Pivot", Title = "Export visible pivot rows", OverwritePrompt = true,
+                AddExtension = true, Filter = "Excel workbook (*.xlsx)|*.xlsx|CSV (*.csv)|*.csv"
+            };
+            if (dialog.ShowDialog() != true || disposed) return;
+            string file = dialog.FileName;
+            var sheet = view;
+            var indexes = visible;
+            // Export the full grouping path even when the UI uses one compact tree column.
+            var columns = Enumerable.Range(0, sheet.FirstMeasure).Concat(ResultGrid.Columns.OrderBy(c => c.DisplayIndex)
+                .Select(c => ((Header)c.Header).Index).Where(i => i >= sheet.FirstMeasure)).ToArray();
+            var captions = columns.Select(i => sheet.Captions[i]).ToArray();
+            StartAction("Export", async token =>
+            {
+                Status.Text = "Writing " + file;
+                await Task.Run(() => PivotExport.Save(file, captions, sheet.FirstMeasure,
+                    sheet.ExportRows(indexes, columns, token), token, sheet.Percent), token);
+                if (!disposed) Status.Text = "Saved " + file;
+            });
         }
 
         internal static Style CreateTextStyle(bool numeric)
@@ -230,6 +438,9 @@ namespace AxialSqlTools.PivotGrid
             var style = new Style(typeof(TextBlock), DataGridTextColumn.DefaultElementStyle);
             style.Setters.Add(new Setter(TextBlock.ForegroundProperty, new Binding("Foreground")
                 { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(DataGridCell), 1) }));
+            style.Setters.Add(new Setter(FrameworkElement.MarginProperty, new Thickness(8, 0, 7, 0)));
+            style.Setters.Add(new Setter(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center));
+            style.Setters.Add(new Setter(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis));
             if (numeric)
             {
                 style.Setters.Add(new Setter(TextBlock.TextAlignmentProperty, TextAlignment.Right));
@@ -238,16 +449,12 @@ namespace AxialSqlTools.PivotGrid
             return style;
         }
 
-        internal static Style CreateCellStyle(FrameworkElement owner, bool grouping, DataRowView totalRow)
+        internal static Style CreateCellStyle(FrameworkElement owner, bool grouping)
         {
             var style = new Style(typeof(DataGridCell), (Style)owner.FindResource(typeof(DataGridCell)));
             style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(grouping ? "AxialThemeGridHeaderBackgroundBrush" : "AxialThemeBackgroundBrush")));
             style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("AxialThemeForegroundBrush")));
             style.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension("AxialThemeBorderBrush")));
-            // Compare the row object, not its label: a source value can also be 'Grand total'.
-            var total = new DataTrigger { Binding = new Binding(), Value = totalRow };
-            total.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("AxialThemeGridHeaderBackgroundBrush")));
-            style.Triggers.Add(total);
             // Keep selected cells distinguishable on data, grouping and total backgrounds.
             var selected = new Trigger { Property = DataGridCell.IsSelectedProperty, Value = true };
             selected.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension("AxialThemeGridSelectionBrush")));
@@ -256,18 +463,46 @@ namespace AxialSqlTools.PivotGrid
             return style;
         }
 
-        private bool TryGetDrillCell(out int row, out int column)
+        private bool TryGetCell(out int row, out int column)
         {
             row = column = -1;
-            if (disposed || operation != null || displayedResult == null) return false;
-            var grid = activeResultGrid ?? ResultGrid;
-            var cell = grid.CurrentCell;
-            var item = cell.Item as DataRowView;
-            if (item == null || item.Row.Table != displayedResult.Table || cell.Column == null) return false;
-            row = displayedResult.Table.Rows.IndexOf(item.Row);
-            // Column collection order is stable even when the user changes DisplayIndex.
-            column = grid.Columns.IndexOf(cell.Column);
-            return displayedResult.CanDrillDown(row, column);
+            if (disposed || operation != null || view == null) return false;
+            var cell = (activeResultGrid ?? ResultGrid).CurrentCell;
+            if (!(cell.Item is ViewRow item) || item.View != view || !(cell.Column?.Header is Header header)) return false;
+            row = item.Index;
+            column = header.Index;
+            return true;
+        }
+
+        private bool TryGetDrillCell(out int row, out int column) =>
+            TryGetCell(out row, out column) && displayedResult.CanDrillDown(row, column);
+
+        private int FilterField(int row, int column)
+        {
+            if (column >= view.FirstMeasure || row == view.TotalIndex) return -1;
+            return appliedRequest.Rows[view.Tree ? displayedResult.RowDepth(row) - 1 : column];
+        }
+
+        private void FilterClicked(object sender, RoutedEventArgs e)
+        {
+            if (!TryGetCell(out int row, out int column)) return;
+            int field = FilterField(row, column);
+            if (field < 0) return;
+            ShowFields(true);
+            Builder.EditFilterFor(snapshot.Fields[field]);
+        }
+
+        private void KeepClicked(object sender, RoutedEventArgs e)
+        {
+            if (!TryGetCell(out int row, out int column)) return;
+            var draft = Draft();
+            if (!PivotPresentation.RequestsEqual(draft, appliedRequest)) return;
+            var filters = view.SelectionFilters(row, column);
+            if (filters.Length == 0) return;
+            draft.Filters = draft.Filters.Concat(filters).ToArray();
+            SetDraft(draft);
+            ShowFields(true);
+            Status.Text = "Group added to filters. Choose Apply to keep it or Revert to undo.";
         }
 
         private static T FindAncestor<T>(DependencyObject source) where T : DependencyObject
@@ -292,7 +527,14 @@ namespace AxialSqlTools.PivotGrid
 
         private void ResultDoubleClicked(object sender, MouseButtonEventArgs e)
         {
-            if (e.ChangedButton == MouseButton.Left && SelectClickedCell(e.OriginalSource) && StartDrillDown()) e.Handled = true;
+            if (e.ChangedButton != MouseButton.Left || FindAncestor<Button>(e.OriginalSource as DependencyObject) != null ||
+                !SelectClickedCell(e.OriginalSource)) return;
+            if (TryGetCell(out int row, out int col) && col < view.FirstMeasure && displayedResult.IsSubtotal(row))
+            {
+                SetExpanded(row, collapsed.Contains(row));
+                e.Handled = true;
+            }
+            else if (StartDrillDown()) e.Handled = true;
         }
 
         private void ResultRightClicked(object sender, MouseButtonEventArgs e)
@@ -305,9 +547,19 @@ namespace AxialSqlTools.PivotGrid
         private void ResultKeyDown(object sender, KeyEventArgs e)
         {
             activeResultGrid = (DataGrid)sender;
-            if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None && StartDrillDown()) e.Handled = true;
+            if (Keyboard.Modifiers != ModifierKeys.None) return;
+            if (TryGetCell(out int row, out int col) && col < view.FirstMeasure && displayedResult.IsSubtotal(row) &&
+                (e.Key == Key.Enter || (e.Key == Key.Left && !collapsed.Contains(row)) ||
+                    (e.Key == Key.Right && collapsed.Contains(row))))
+            {
+                SetExpanded(row, collapsed.Contains(row));
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter && StartDrillDown()) e.Handled = true;
         }
 
+        // Returning to the same cell after visiting the other grid does not
+        // necessarily raise CurrentCellChanged. Track focus and clicks as well.
         private void ResultCurrentCellChanged(object sender, EventArgs e)
         {
             activeResultGrid = (DataGrid)sender;
@@ -318,6 +570,10 @@ namespace AxialSqlTools.PivotGrid
         {
             activeResultGrid = (DataGrid)sender;
             DrillMenuItem.IsEnabled = TotalDrillMenuItem.IsEnabled = TryGetDrillCell(out _, out _);
+            bool selected = TryGetCell(out int row, out int column);
+            KeepMenuItem.IsEnabled = TotalKeepMenuItem.IsEnabled = selected &&
+                PivotPresentation.RequestsEqual(Draft(), appliedRequest) && view.SelectionFilters(row, column).Length > 0;
+            FilterMenuItem.IsEnabled = selected && FilterField(row, column) >= 0;
         }
 
         private void DrillClicked(object sender, RoutedEventArgs e) => StartDrillDown();
@@ -342,22 +598,9 @@ namespace AxialSqlTools.PivotGrid
                     }
                     finally { detailsWindow = null; }
                 }
-                if (!disposed) Status.Text = "Details closed. Double-click another value or total to inspect its source rows.";
+                if (!disposed) Status.Text = resultStatus;
             })).FileAndForget("AxialSqlTools/PivotGrid/DrillDown");
             return true;
-        }
-
-        private void AggregationChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e) => UpdateValueFields();
-
-        private void UpdateValueFields()
-        {
-            if (snapshot == null || AggregationBox.SelectedItem == null) return;
-            var aggregation = ((AggregationChoice)AggregationBox.SelectedItem).Value;
-            var previous = ValueField.SelectedItem as PivotField;
-            var fields = snapshot.Fields.Where(f => !PivotEngine.RequiresNumber(aggregation) || f.IsNumeric).ToArray();
-            ValueField.ItemsSource = fields;
-            ValueField.SelectedItem = fields.Contains(previous) ? previous : fields.FirstOrDefault();
-            ValueField.IsEnabled = aggregation != PivotAggregation.CountRows;
         }
 
         private async Task RunAsync(Func<CancellationToken, Task> action)
@@ -368,13 +611,14 @@ namespace AxialSqlTools.PivotGrid
             SetBusy(true);
             Status.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeForegroundBrush");
             try { await action(current.Token); }
-            catch (OperationCanceledException) { if (!disposed) Status.Text = "Cancelled. No partial results are shown."; }
+            catch (OperationCanceledException) { if (!disposed) Status.Text = displayedResult == null ? "Cancelled." : "Cancelled. The last applied result is still shown."; }
             catch (Exception ex)
             {
                 if (!disposed)
                 {
                     Status.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeStatusErrorBrush");
-                    Status.Text = ex is OverflowException ? "The total exceeds the decimal range. Cast or scale the values in SQL first." : ex.Message;
+                    Status.Text = (ex is OverflowException ? "The total exceeds the decimal range. Cast or scale the values in SQL first." : ex.Message)
+                        + (displayedResult == null ? "" : " The last applied result is still shown.");
                 }
             }
             finally
@@ -391,10 +635,14 @@ namespace AxialSqlTools.PivotGrid
 
         private void SetBusy(bool busy)
         {
-            Options.IsEnabled = FilterField.IsEnabled = FilterText.IsEnabled = ApplyButton.IsEnabled = !busy && snapshot != null;
-            CancelButton.IsEnabled = busy;
+            Builder.IsEnabled = BuilderActions.IsEnabled = Subtotals.IsEnabled = LayoutToolbar.IsEnabled = !busy && snapshot != null;
+            TreeActions.IsEnabled = ViewTools.IsEnabled = ExportButton.IsEnabled = !busy && view != null;
+            Progress.Visibility = CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            Progress.IsIndeterminate = busy;
+            ApplyButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
             DrillButton.IsEnabled = !busy && TryGetDrillCell(out _, out _);
             DrillMenuItem.IsEnabled = TotalDrillMenuItem.IsEnabled = DrillButton.IsEnabled;
+            UpdatePendingState();
         }
 
         private void CancelClicked(object sender, RoutedEventArgs e) => operation?.Cancel();
@@ -407,11 +655,18 @@ namespace AxialSqlTools.PivotGrid
             detailsWindow?.Close();
             snapshot = null;
             displayedResult = null;
+            view = null;
+            order = visible = null;
+            BandCanvas.Children.Clear();
+            collapsed.Clear();
             ResultGrid.ItemsSource = TotalGrid.ItemsSource = null;
             ResultGrid.Columns.Clear();
             TotalGrid.Columns.Clear();
             activeResultGrid = null;
-            RowFields.ItemsSource = ColumnFields.ItemsSource = FilterField.ItemsSource = ValueField.ItemsSource = null;
+            appliedRequest = null;
+            Builder.ConfigurationChanged -= BuilderChanged;
+            Builder.Dispose();
+            LayoutNames.ItemsSource = null;
             theme.Dispose();
         }
     }
