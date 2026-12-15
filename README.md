@@ -32,7 +32,7 @@ Immediately identify open transactions and clearly see when Always Encrypted is 
   
 - [**Export Grid to Excel**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-Grid-To-Excel): Quickly export results from the grid view directly into Excel file.
   
-- [**Export Grid to Email**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-Grid-to-Email): Similar to the previous feature, but with the added ability to send the file via email directly from SSMS.
+- [**Export Grid to Email**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-Grid-to-Email): Choose result sets, preview the formatted message and send via SMTP or Database Mail. Attach Excel, CSV or ZIP files, or include tables directly in the message. By default each inline table shows up to 20 rows and the workbook contains all rows from the selected results. SQL text is opt-in for each email.
   
 - [**Export Grid as Temp Table**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-grid-results-as-a-temp-table): Convert the grid result(s) into temp table with insert statements.
   

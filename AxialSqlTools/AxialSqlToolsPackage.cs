@@ -42,7 +42,7 @@ namespace AxialSqlTools
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [ProvideToolWindow(typeof(SettingsWindow), Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(AboutWindow), Style = VsDockStyle.MDI)]
-    [ProvideToolWindow(typeof(ToolWindowGridToEmail), Style = VsDockStyle.MDI)]
+    [ProvideToolWindow(typeof(ToolWindowGridToEmail), MultiInstances = true, Style = VsDockStyle.MDI, DocumentLikeTool = true, Transient = true)]
     [ProvideToolWindow(typeof(HealthDashboard_Server), Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(DataCompare.DataCompareWindow), MultiInstances = true, Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(PivotGrid.PivotGridWindow), MultiInstances = true, Style = VsDockStyle.MDI)]
