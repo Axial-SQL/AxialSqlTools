@@ -1,21 +1,16 @@
 ﻿using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
-using EnvDTE;
 using Microsoft.VisualStudio.Shell;
-using Microsoft.VisualStudio.Shell.Interop;
 using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.IO;
-using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-using System.Windows.Input;
+using System.Threading;
 using System.Xml;
-using static AxialSqlTools.AxialSqlToolsPackage;
 
 namespace AxialSqlTools
 {
@@ -23,7 +18,7 @@ namespace AxialSqlTools
     {
         private static readonly Regex SpreadsheetEscape = new Regex("_(?=x[0-9A-Fa-f]{4}_)", RegexOptions.Compiled);
 
-        private static string EncodeCellText(string text)
+        private static string EncodeCellText(string text, bool rejectTruncation)
         {
             if (string.IsNullOrEmpty(text))
                 return text;
@@ -31,6 +26,8 @@ namespace AxialSqlTools
             // Excel's limit applies to the text, before SpreadsheetML escaping.
             if (text.Length > 32767)
             {
+                if (rejectTruncation)
+                    throw new InvalidOperationException("A value exceeds Excel's 32,767 characters per cell. Choose CSV or shorten the value.");
                 int length = 32767;
                 if (char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length]))
                     length--;
@@ -144,9 +141,9 @@ namespace AxialSqlTools
                         )
                     );
             }
-            catch (Exception exception)
+            catch
             {
-                throw exception;
+                throw;
             }
         }
 
@@ -156,15 +153,16 @@ namespace AxialSqlTools
             {
                 Font font = new Font();
                 font.FontSize = new FontSize() { Val = 10 };
-                font.Color = new Color { Rgb = new HexBinaryValue() { Value = fontColor } };
+                // SpreadsheetML color values require an alpha byte before RGB.
+                font.Color = new Color { Rgb = new HexBinaryValue() { Value = "FF" + fontColor } };
                 font.FontName = new FontName() { Val = "Calibri" };
                 if (isBold)
                 { font.Bold = new Bold(); }
                 return font;
             }
-            catch (Exception exception)
+            catch
             {
-                throw exception;
+                throw;
             }
         }
 
@@ -176,14 +174,14 @@ namespace AxialSqlTools
                 PatternFill patternfill = new PatternFill();
                 patternfill.PatternType = patternValue;
                 if (!string.IsNullOrWhiteSpace(fillColor))
-                { patternfill.ForegroundColor = new ForegroundColor() { Rgb = new HexBinaryValue { Value = fillColor } }; }
+                { patternfill.ForegroundColor = new ForegroundColor() { Rgb = new HexBinaryValue { Value = "FF" + fillColor } }; }
                 fill.PatternFill = patternfill;
 
                 return fill;
             }
-            catch (Exception exception)
+            catch
             {
-                throw exception;
+                throw;
             }
         }
 
@@ -214,9 +212,9 @@ namespace AxialSqlTools
                 }
                 return border;
             }
-            catch (Exception exception)
+            catch
             {
-                throw exception;
+                throw;
             }
         }
 
@@ -238,9 +236,9 @@ namespace AxialSqlTools
                 cellFormat.BorderId = borderId;
                 return cellFormat;
             }
-            catch (Exception exception)
+            catch
             {
-                throw exception;
+                throw;
             }
         }
 
@@ -281,48 +279,6 @@ namespace AxialSqlTools
             return result;
         }
 
-        private static string GetSourceQueryText()
-        {
-            ThreadHelper.ThrowIfNotOnUIThread();
-            DTE dte = Package.GetGlobalService(typeof(DTE)) as DTE;
-
-            if (dte?.ActiveDocument != null)
-            {
-
-                try
-                {
-                    TextSelection selection = dte.ActiveDocument.Selection as TextSelection;
-
-                    string existingCommandText = selection.Text.Trim();
-
-                    if (!string.IsNullOrEmpty(existingCommandText))
-                    {
-                        return existingCommandText;
-                    }
-
-                 
-                    TextDocument textDoc = dte.ActiveDocument.Object("TextDocument") as TextDocument;
-                    if (textDoc != null)
-                    {
-                        existingCommandText = textDoc.CreateEditPoint(textDoc.StartPoint).GetText(textDoc.EndPoint).Trim();
-
-                        if (!string.IsNullOrEmpty(existingCommandText))
-                        {
-                            return existingCommandText;
-                        }
-                    }
-
-                }
-                catch (Exception ex)
-                {
-                    _logger.Error(ex, "An exception occurred");
-                }
-               
-            } 
-            
-            return string.Empty;
-        }
-
         public static void SaveDataTableToExcel(List<DataTable> dataTables, string filePath, bool isShiftPressed)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
@@ -332,9 +288,16 @@ namespace AxialSqlTools
             // include the source only when includeSourceQuery XOR shiftPressed is true
             bool includeSource = excelSettings.includeSourceQuery ^ isShiftPressed;
 
-            // now pull it or leave it empty
             string sourceQuery = includeSource ? ScriptFactoryAccess.GetActiveQueryWindowText() : string.Empty;
 
+            WriteWorkbook(dataTables, filePath, sourceQuery, excelSettings, CancellationToken.None, emailExport: false);
+        }
+
+        // The caller captures the settings and any explicitly included SQL before leaving the UI thread.
+        internal static void WriteWorkbook(List<DataTable> dataTables, string filePath, string sourceQuery,
+            SettingsManager.ExcelExportSettings excelSettings, CancellationToken token, bool emailExport)
+        {
+            token.ThrowIfCancellationRequested();
             using (SpreadsheetDocument document = SpreadsheetDocument.Create(filePath, SpreadsheetDocumentType.Workbook))
             {
                 WorkbookPart workbookPart = document.AddWorkbookPart();
@@ -352,6 +315,7 @@ namespace AxialSqlTools
                 // --- existing DataTable sheets ---
                 foreach (DataTable dataTable in dataTables)
                 {
+                    token.ThrowIfCancellationRequested();
                     WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
                     worksheetPart.Worksheet = new Worksheet();
 
@@ -380,7 +344,7 @@ namespace AxialSqlTools
                     {
                         Id = workbookPart.GetIdOfPart(worksheetPart),
                         SheetId = sheetId,
-                        Name = "QueryResult_" + sheetId
+                        Name = emailExport ? dataTable.TableName : "QueryResult_" + sheetId
                     };
                     sheets.Append(sheet);
 
@@ -395,7 +359,7 @@ namespace AxialSqlTools
                         Cell cell = new Cell
                         {
                             DataType = CellValues.String,
-                            CellValue = new CellValue(EncodeCellText(columnName)),
+                            CellValue = new CellValue(EncodeCellText(columnName, emailExport)),
                             StyleIndex = 4  // bold, fill, borders, etc.
                         };
                         headerRow.AppendChild(cell);
@@ -405,6 +369,7 @@ namespace AxialSqlTools
                     // data rows
                     foreach (DataRow dataRow in dataTable.Rows)
                     {
+                        token.ThrowIfCancellationRequested();
                         Row newRow = new Row();
                         foreach (DataColumn column in dataTable.Columns)
                         {
@@ -446,7 +411,7 @@ namespace AxialSqlTools
                             else
                             {
                                 cell.DataType = CellValues.String;
-                                cell.CellValue = new CellValue(EncodeCellText(value.ToString()));
+                                cell.CellValue = new CellValue(EncodeCellText(value.ToString(), emailExport));
                             }
 
                             newRow.AppendChild(cell);
@@ -487,6 +452,7 @@ namespace AxialSqlTools
                     sheetView.Append(pane);
                     sheetViews.Append(sheetView);
 
+                    token.ThrowIfCancellationRequested();
                     worksheetPart.Worksheet.Save();
                     sheetId++;
                 }
@@ -528,8 +494,12 @@ namespace AxialSqlTools
                     // split on CRLF or LF
                     string[] lines = sourceQuery.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
 
+                    if (emailExport && lines.Length > 1048575)
+                        throw new InvalidOperationException("The source text exceeds the Excel row limit. Clear Include SQL in workbook.");
+
                     foreach (string line in lines)
                     {
+                        token.ThrowIfCancellationRequested();
                         // make an InlineString cell that preserves leading tabs/spaces
                         Cell cell = new Cell
                         {
@@ -538,7 +508,7 @@ namespace AxialSqlTools
                         };
 
                         InlineString inlineStr = new InlineString();
-                        Text t = new Text(EncodeCellText(line)){ Space = SpaceProcessingModeValues.Preserve };
+                        Text t = new Text(EncodeCellText(line, emailExport)){ Space = SpaceProcessingModeValues.Preserve };
 
                         inlineStr.AppendChild(t);
                         cell.AppendChild(inlineStr);

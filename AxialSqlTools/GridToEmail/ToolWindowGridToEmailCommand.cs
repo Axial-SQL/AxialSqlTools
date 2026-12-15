@@ -1,15 +1,5 @@
 ﻿using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.ComponentModel.Design;
-using System.Data;
-using System.Globalization;
-using System.IO;
-using System.Reflection;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.SqlServer.Management.UI.Grid;
-using Microsoft.SqlServer.Management.UI.VSIntegration;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
@@ -34,7 +24,7 @@ namespace AxialSqlTools
         /// <summary>
         /// VS Package that provides this command, not null.
         /// </summary>
-        private readonly AsyncPackage package;
+        private readonly AxialSqlToolsPackage package;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ToolWindowGridToEmailCommand"/> class.
@@ -42,7 +32,7 @@ namespace AxialSqlTools
         /// </summary>
         /// <param name="package">Owner package, not null.</param>
         /// <param name="commandService">Command service to add command to, not null.</param>
-        private ToolWindowGridToEmailCommand(AsyncPackage package, OleMenuCommandService commandService)
+        private ToolWindowGridToEmailCommand(AxialSqlToolsPackage package, OleMenuCommandService commandService)
         {
             this.package = package ?? throw new ArgumentNullException(nameof(package));
             commandService = commandService ?? throw new ArgumentNullException(nameof(commandService));
@@ -62,21 +52,10 @@ namespace AxialSqlTools
         }
 
         /// <summary>
-        /// Gets the service provider from the owner package.
-        /// </summary>
-        private Microsoft.VisualStudio.Shell.IAsyncServiceProvider ServiceProvider
-        {
-            get
-            {
-                return this.package;
-            }
-        }
-
-        /// <summary>
         /// Initializes the singleton instance of the command.
         /// </summary>
         /// <param name="package">Owner package, not null.</param>
-        public static async Task InitializeAsync(AsyncPackage package)
+        public static async Task InitializeAsync(AxialSqlToolsPackage package)
         {
             // Switch to the main thread - the call to AddCommand in ToolWindowGridToEmailCommand's constructor requires
             // the UI thread.
@@ -95,37 +74,46 @@ namespace AxialSqlTools
         {
             ThreadHelper.ThrowIfNotOnUIThread();
 
-            // 1. Get the data tables
-            List<DataTable> dataTables = GridAccess.GetDataTables();
-
-            // 2. If none, show warning and exit without opening the window
-            if (dataTables == null || dataTables.Count == 0)
+            try
             {
-                VsShellUtilities.ShowMessageBox(
-                    this.package,
-                    "No result sets are available for email export.",
-                    "No data available",
-                    OLEMSGICON.OLEMSGICON_WARNING,
-                    OLEMSGBUTTON.OLEMSGBUTTON_OK,
-                    OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+                // Capture only once, while the original editor still owns the selection.
+                var tables = GridAccess.GetDataTables(failOnError: true);
+                if (tables.Count == 0)
+                {
+                    Warn("No result sets are available for email export.");
+                    return;
+                }
 
-                return;
+                var connection = ScriptFactoryAccess.GetCurrentConnectionInfo();
+                var query = ScriptFactoryAccess.GetActiveQueryWindowText();
+                // One transient document per draft, just like Quick Manage.
+                var pane = package.FindToolWindow(typeof(ToolWindowGridToEmail), package.GetNextToolWindowId(), true);
+                if (!(pane?.Content is ToolWindowGridToEmailControl composer) || pane.Frame == null)
+                    throw new NotSupportedException("Cannot create the Grid to Email window.");
+
+                try
+                {
+                    composer.PrepareDraft(tables, connection, query);
+                    ToolWindowDisplay.ShowAsDocument(pane);
+                }
+                catch
+                {
+                    composer.Dispose();
+                    throw;
+                }
             }
-
-            // Get the instance number 0 of this tool window. This window is single instance so this instance
-            // is actually the only one.
-            // The last flag is set to true so that if the tool window does not exists it will be created.
-            ToolWindowPane window = this.package.FindToolWindow(typeof(ToolWindowGridToEmail), 0, true);
-            if ((null == window) || (null == window.Frame))
+            catch (Exception ex)
             {
-                throw new NotSupportedException("Cannot create tool window");
+                AxialSqlToolsPackage._logger?.Error(ex, "Could not open Grid to Email.");
+                Warn("Could not prepare the export. Check that all result grids have finished loading and try again.");
             }
+        }
 
-            // pass the file name to the window
-            var myWindow = window as ToolWindowGridToEmail;
-            myWindow.InitializeWithParameter();
-
-            ToolWindowDisplay.ShowAsDocument(window);
+        private void Warn(string message)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            VsShellUtilities.ShowMessageBox(package, message, "Grid to Email", OLEMSGICON.OLEMSGICON_WARNING,
+                OLEMSGBUTTON.OLEMSGBUTTON_OK, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
         }
     }
 }

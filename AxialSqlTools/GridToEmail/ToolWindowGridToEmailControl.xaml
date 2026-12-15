@@ -1,118 +1,282 @@
-﻿<UserControl x:Class="AxialSqlTools.ToolWindowGridToEmailControl"
+<UserControl x:Class="AxialSqlTools.ToolWindowGridToEmailControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
-             mc:Ignorable="d" 
-             Name="MyToolWindow"
+             xmlns:local="clr-namespace:AxialSqlTools"
              Background="{DynamicResource AxialThemeBackgroundBrush}"
-             Foreground="{DynamicResource AxialThemeForegroundBrush}">
+             Foreground="{DynamicResource AxialThemeForegroundBrush}"
+             FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True"
+             PreviewKeyDown="Composer_KeyDown" SizeChanged="Composer_SizeChanged">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="FieldRow" TargetType="Border">
+                <Setter Property="MinHeight" Value="44" />
+                <Setter Property="Padding" Value="0,5" />
+                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeSubtleBorderBrush}" />
+                <Setter Property="BorderThickness" Value="0,0,0,1" />
+            </Style>
+            <Style x:Key="FieldName" TargetType="TextBlock">
+                <Setter Property="Width" Value="64" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Opacity" Value="0.8" />
+            </Style>
+            <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="Padding" Value="7,4" />
+                <Setter Property="MinWidth" Value="28" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+            </Style>
+            <Style x:Key="Link" TargetType="Button" BasedOn="{StaticResource Flat}">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}" />
+            </Style>
+            <Style x:Key="Format" TargetType="Button" BasedOn="{StaticResource Flat}">
+                <Setter Property="Focusable" Value="False" />
+                <Setter Property="FontSize" Value="14" />
+            </Style>
+            <Style x:Key="Glyph" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Margin" Value="0,0,7,0" />
+            </Style>
+            <Style x:Key="Mode" TargetType="RadioButton">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+                <Setter Property="Padding" Value="3,9" />
+                <Setter Property="Margin" Value="0,0,15,0" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Line" BorderThickness="0,0,0,2" Background="Transparent" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter />
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource AxialThemeLinkBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Line" Property="Background" Value="{DynamicResource AxialThemeButtonHoverBrush}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid Background="{DynamicResource AxialThemeBackgroundBrush}">
-        <StackPanel Orientation="Vertical" >
-            <StackPanel Orientation="Horizontal" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-                <TextBlock Margin="5" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" FontSize="18">Export the grid to a file and send it via email</TextBlock>
-                <TextBlock Margin="10" HorizontalAlignment="Left" VerticalAlignment="Center">
-                    <Run Text="Feature description in"/>
-                    <Hyperlink
-                        NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-Grid-to-Email"
-                        RequestNavigate="buttonWikiPage_Click">
-                        <Run Text="Wiki"/>
-                    </Hyperlink>
-                </TextBlock>
-            </StackPanel>
-            <StackPanel Orientation="Vertical">
-                <StackPanel Orientation="Horizontal" Margin="5">
-                    <Label Content="File:" x:Name="FullFileNameTitleLabel" Width="80" />
-                    <Label Content="" x:Name="FullFileNameLabel" FontWeight="Bold" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="5">
-                    <Label Content="Rename to:"  Width="80" />                    
-                    <TextBox Height="22" TextWrapping="Wrap" Text="" x:Name="TextBoxNewFileName" Width="300" />                   
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="5,5,5,5">
-                    <Label Content="From:" Width="80" />
-
-                    <ComboBox x:Name="EmailServerOptions" FontWeight="Bold" Foreground="{DynamicResource AxialThemeForegroundBrush}">
-                        <ComboBox.ItemContainerStyle>
-                            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
-                                <Style.Triggers>
-                                    <Trigger Property="IsSelected" Value="True">
-                                        <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
-                                    </Trigger>
-                                </Style.Triggers>
-                            </Style>
-                        </ComboBox.ItemContainerStyle>
-                    </ComboBox>
-                    <CheckBox Name="CheckBox_CCMyself" VerticalAlignment="Center" HorizontalAlignment="Center" Content="CC myself" Margin="10,0,0,0"/>
-                </StackPanel>
-                <StackPanel Orientation="Vertical" Margin="5,5,5,5">
-                    <StackPanel Orientation="Horizontal">
-                        <ComboBox x:Name="RecipientAddressOptions" SelectionChanged="RecipientAddressOptions_SelectionChanged"/>
-                        <Label Content="Recipient Email Address(es). Use semicolons (;) to separate addresses."/>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <ScrollViewer x:Name="DraftScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                      ScrollChanged="DraftScroll_Changed">
+            <Grid x:Name="Draft" MinWidth="380" MinHeight="480">
+                <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                <Grid Margin="20,6,20,16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition MinHeight="160" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel x:Name="Headers">
+                        <Border Style="{StaticResource FieldRow}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FieldName}" Text="From" />
+                                <CheckBox x:Name="CopySelf" DockPanel.Dock="Right" Margin="12,0,0,0" Content="Cc myself" VerticalAlignment="Center" />
+                                <ComboBox x:Name="Senders" DisplayMemberPath="DisplayName" AutomationProperties.Name="From"
+                                          VerticalAlignment="Center" MinHeight="27" BorderThickness="0" Background="Transparent"
+                                          ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" />
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FieldRow}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FieldName}" Text="To" />
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="ShowCc" Style="{StaticResource Link}" Content="Cc" Click="ShowCc_Click" />
+                                    <Button x:Name="ShowBcc" Style="{StaticResource Link}" Content="Bcc" Click="ShowBcc_Click" />
+                                </StackPanel>
+                                <local:RecipientEditor x:Name="ToRecipients" AutomationProperties.Name="To" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="CcRow" Style="{StaticResource FieldRow}" Visibility="Collapsed">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FieldName}" Text="Cc" />
+                                <local:RecipientEditor x:Name="CcRecipients" AutomationProperties.Name="Cc" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="BccRow" Style="{StaticResource FieldRow}" Visibility="Collapsed">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FieldName}" Text="Bcc" />
+                                <local:RecipientEditor x:Name="BccRecipients" AutomationProperties.Name="Bcc" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FieldRow}">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource FieldName}" Text="Subject" />
+                                <TextBox x:Name="Subject" AutomationProperties.Name="Subject" Background="Transparent"
+                                         MaxLength="255" FontSize="14" FontWeight="SemiBold" BorderThickness="0" VerticalContentAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource FieldRow}" Padding="0,5,0,0">
+                            <DockPanel LastChildFill="False">
+                                <RadioButton x:Name="Compose" GroupName="View" Style="{StaticResource Mode}" Click="View_Changed" IsChecked="True">
+                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE70F;" /><TextBlock Text="Compose" /></StackPanel>
+                                </RadioButton>
+                                <RadioButton x:Name="Preview" GroupName="View" Style="{StaticResource Mode}" Click="View_Changed">
+                                    <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE890;" /><TextBlock Text="Preview" /></StackPanel>
+                                </RadioButton>
+                                <StackPanel x:Name="FormatBar" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource Format}" ToolTip="Bold (Ctrl+B)" AutomationProperties.Name="Bold"
+                                            Command="EditingCommands.ToggleBold" CommandTarget="{Binding ElementName=Message}" FontWeight="Bold" Content="B" />
+                                    <Button Style="{StaticResource Format}" ToolTip="Italic (Ctrl+I)" AutomationProperties.Name="Italic"
+                                            Command="EditingCommands.ToggleItalic" CommandTarget="{Binding ElementName=Message}" FontStyle="Italic" Content="I" />
+                                    <Button Style="{StaticResource Format}" ToolTip="Underline (Ctrl+U)" AutomationProperties.Name="Underline"
+                                            Command="EditingCommands.ToggleUnderline" CommandTarget="{Binding ElementName=Message}">
+                                        <TextBlock TextDecorations="Underline">U</TextBlock>
+                                    </Button>
+                                    <Border Background="{DynamicResource AxialThemeSubtleBorderBrush}" Width="1" Height="17" Margin="4,0" />
+                                    <Button Style="{StaticResource Format}" ToolTip="Bulleted list" AutomationProperties.Name="Bulleted list"
+                                            Command="EditingCommands.ToggleBullets" CommandTarget="{Binding ElementName=Message}"
+                                            FontFamily="Segoe MDL2 Assets" Content="&#xE8FD;" />
+                                    <Button Style="{StaticResource Format}" ToolTip="Numbered list" AutomationProperties.Name="Numbered list"
+                                            Command="EditingCommands.ToggleNumbering" CommandTarget="{Binding ElementName=Message}"
+                                            FontFamily="Segoe MDL2 Assets" Content="&#xF797;" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                     </StackPanel>
-                    <TextBox Height="22" TextWrapping="Wrap" Text="" x:Name="EmailRecipients" Width="Auto"/>
-                </StackPanel>
-                <StackPanel Orientation="Vertical" Margin="5,5,5,5">
-                    <Label Content="Subject"/>
-                    <TextBox Height="22" TextWrapping="Wrap" Text="" x:Name="EmailSubject"/>
-                </StackPanel>
-                <StackPanel Orientation="Vertical" Margin="5,5,5,5">
-                    <Label Content="Email Body:"/>
-
-                    <RichTextBox Height="200" x:Name="EmailBody">
-                        <RichTextBox.Resources>
-                            <Style TargetType="{x:Type Paragraph}">
-                                <Setter Property="LineHeight" Value="20"/>
-                            </Style>
-                        </RichTextBox.Resources>
-                        <FlowDocument>
-
-                        </FlowDocument>
-                    </RichTextBox>
-
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Margin="5,5,5,5">
-                    <Button Name="ButtonSend" 
-                        Height="35" 
-                        Margin="5,5,0,5" 
-                        Click="Button_SendAndClose" 
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center" 
-                        Padding="1" 
-                        UseLayoutRounding="False" 
-                        Width="94.591" 
-                        FontWeight="Bold"
-                        Style="{DynamicResource AxialPrimaryButtonStyle}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Rectangle Width="16" Height="16" Margin="0,0,4,0" Fill="{DynamicResource AxialThemePrimaryButtonForegroundBrush}">
-                                <Rectangle.OpacityMask>
-                                    <ImageBrush ImageSource="pack://application:,,,/AxialSqlTools;component/Resources/send.png" Stretch="Uniform" />
-                                </Rectangle.OpacityMask>
-                            </Rectangle>
-                            <TextBlock Text="Send" VerticalAlignment="Center" Foreground="{DynamicResource AxialThemePrimaryButtonForegroundBrush}"/>
+                    <Grid Grid.Row="1" Margin="0,9">
+                        <RichTextBox x:Name="Message" AutomationProperties.Name="Message" BorderThickness="0" Padding="0,4"
+                                     AllowDrop="False" FontSize="14" VerticalScrollBarVisibility="Auto"
+                                     Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}">
+                            <RichTextBox.Resources><Style TargetType="Paragraph"><Setter Property="Margin" Value="0,0,0,8" /></Style></RichTextBox.Resources>
+                        </RichTextBox>
+                        <RichTextBox x:Name="Rendered" AutomationProperties.Name="Message preview" IsReadOnly="True"
+                                     BorderThickness="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto" Background="{DynamicResource AxialThemeBackgroundBrush}" />
+                        <Grid x:Name="FilePreview" Visibility="Collapsed">
+                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+                            <ComboBox x:Name="Sheets" AutomationProperties.Name="Attachment sheets" SelectionChanged="Sheets_Changed"
+                                      HorizontalAlignment="Left" MinWidth="140" Margin="0,0,0,6" />
+                            <DataGrid Grid.Row="1" x:Name="SheetGrid" IsReadOnly="True" CanUserAddRows="False"
+                                      AutoGenerateColumns="False" CanUserSortColumns="False" CanUserReorderColumns="False"
+                                      EnableColumnVirtualization="True" EnableRowVirtualization="True"
+                                      HeadersVisibility="Column" MaxColumnWidth="360" />
+                            <TextBox Grid.Row="1" x:Name="SheetSql" FontFamily="Consolas" Visibility="Collapsed" IsReadOnly="True"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
+                        </Grid>
+                    </Grid>
+                    <Border Grid.Row="2" x:Name="AttachmentCard" CornerRadius="5" Padding="12,8" Visibility="Collapsed"
+                            BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1">
+                        <DockPanel>
+                            <Border Width="32" Height="36" CornerRadius="3" Background="#10764C" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="&#xE80A;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="19"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <Button x:Name="OpenAttachment" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="OpenAttachment_Click"
+                                    VerticalAlignment="Center" ToolTip="Inspect the data included in the attachment" Content="Open" />
+                            <StackPanel VerticalAlignment="Center">
+                                <DockPanel>
+                                    <Button x:Name="Rename" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="&#xE70F;"
+                                            FontFamily="Segoe MDL2 Assets" ToolTip="Rename attachment" AutomationProperties.Name="Rename attachment"
+                                            Click="Rename_Click" />
+                                    <TextBox x:Name="FileName" IsReadOnly="True" Background="Transparent" BorderThickness="0" FontWeight="SemiBold"
+                                             AutomationProperties.Name="Attachment name" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                             LostKeyboardFocus="FileName_Commit" KeyDown="FileName_KeyDown"
+                                             Padding="0" VerticalContentAlignment="Center" />
+                                </DockPanel>
+                                <TextBlock x:Name="FileDetails" FontSize="12" Opacity=".8" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+                <Border Grid.Column="1" x:Name="Options" Width="290" BorderThickness="1,0,0,0" Padding="18,20"
+                        BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
+                    <StackPanel x:Name="OptionsStack" VerticalAlignment="Top">
+                        <DockPanel>
+                            <TextBlock x:Name="SelectionSummary" DockPanel.Dock="Right" Opacity=".8" VerticalAlignment="Center" />
+                            <TextBlock Text="Result sets" FontSize="14" FontWeight="SemiBold" />
+                        </DockPanel>
+                        <Border BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1" CornerRadius="4"
+                                Background="{DynamicResource AxialThemeBackgroundBrush}" Margin="0,10,0,18">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="215">
+                                <ItemsControl x:Name="Results">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1" Padding="10,9">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Rows}" Opacity=".8" VerticalAlignment="Center" />
+                                                    <CheckBox Content="{Binding Name}" ToolTip="{Binding Columns}" VerticalAlignment="Center"
+                                                              IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, NotifyOnSourceUpdated=True}"
+                                                              SourceUpdated="Export_Changed" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                        <Border Height="1" Background="{DynamicResource AxialThemeSubtleBorderBrush}" />
+                        <TextBlock Text="Delivery" Margin="0,16,0,9" FontSize="14" FontWeight="SemiBold" />
+                        <ComboBox x:Name="Delivery" AutomationProperties.Name="Delivery" SelectionChanged="Export_Changed" MinHeight="30">
+                            <ComboBoxItem Content="Excel + inline preview" Tag="ExcelWithPreview" />
+                            <ComboBoxItem Content="Excel attachment" Tag="Excel" />
+                            <ComboBoxItem Content="Inline tables only" Tag="Inline" />
+                            <ComboBoxItem Content="CSV attachment" Tag="Csv" />
+                            <ComboBoxItem Content="Compressed Excel (.zip)" Tag="Zip" />
+                        </ComboBox>
+                        <DockPanel x:Name="LimitRow" Margin="0,10,0,0" LastChildFill="False">
+                            <TextBlock Text="Inline rows per table" VerticalAlignment="Center" />
+                            <ComboBox x:Name="RowLimit" DockPanel.Dock="Right" SelectionChanged="Export_Changed" Width="70"
+                                      MinHeight="28" AutomationProperties.Name="Inline rows per table" />
+                        </DockPanel>
+                        <TextBlock x:Name="DeliveryHint" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Opacity=".85" />
+                        <Border Height="1" Background="{DynamicResource AxialThemeSubtleBorderBrush}" Margin="0,17" />
+                        <CheckBox x:Name="IncludeFooter" Content="Include server and database" ToolTip="Show in the footer and default subject. Edited subjects are preserved." Checked="Export_Changed" Unchecked="Export_Changed" />
+                        <CheckBox x:Name="IncludeSource" Content="Include SQL in workbook" Checked="Export_Changed" Unchecked="Export_Changed" Margin="0,12,0,0" />
+                        <StackPanel x:Name="SourcePanel" Visibility="Collapsed">
+                            <TextBlock Text="Entire editor text, including unexecuted SQL" TextWrapping="Wrap" Margin="0,10,0,5"
+                                       Foreground="{DynamicResource AxialThemeStatusErrorBrush}" />
+                            <TextBox x:Name="SourceText" IsReadOnly="True" MaxHeight="115" Padding="5" FontSize="12"
+                                     FontFamily="Consolas" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" />
                         </StackPanel>
-                    </Button>
-                    
-                    
-                    <Label Content="" x:Name="SendWarningLabel" FontWeight="Bold" />
-
-                </StackPanel>
-
-            </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+        <StackPanel Grid.Row="1" Margin="20,0">
+            <TextBlock x:Name="SenderNotice" TextWrapping="Wrap" Margin="0,6" Visibility="Collapsed" />
+            <TextBlock x:Name="Notice" TextWrapping="Wrap" Margin="0,6" Visibility="Collapsed" />
         </StackPanel>
-
-
+        <Border Grid.Row="2" BorderThickness="0,1,0,0" Padding="20,12" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}"
+                BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
+            <DockPanel>
+                <Button x:Name="Send" IsEnabled="False" Click="Send_Click" Style="{DynamicResource AxialPrimaryButtonStyle}"
+                        MinHeight="35" MinWidth="105" VerticalAlignment="Center" ToolTipService.ShowOnDisabled="True" ToolTip="Send (Ctrl+Enter)">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE724;" />
+                        <TextBlock x:Name="SendText" FontWeight="SemiBold" Text="Send" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Text="Ctrl + Enter" x:Name="Shortcut" VerticalAlignment="Center" Margin="12,0" Opacity=".75" FontSize="12" />
+                <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center" Opacity=".85">
+                    <StackPanel Orientation="Horizontal" Margin="12,3,0,3">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE968;" />
+                        <TextBlock x:Name="Server" TextTrimming="CharacterEllipsis" MaxWidth="215" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Margin="12,3,0,3">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xEFC7;" />
+                        <TextBlock x:Name="Database" TextTrimming="CharacterEllipsis" MaxWidth="160" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </StackPanel>
+                    <TextBlock x:Name="RowSummary" Margin="14,3,0,3" />
+                </WrapPanel>
+            </DockPanel>
+        </Border>
     </Grid>
-
-
 </UserControl>

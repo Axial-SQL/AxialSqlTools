@@ -197,6 +197,15 @@
     <Compile Include="DataTransfer\SavedConnectionPickerWindow.xaml.cs">
       <DependentUpon>SavedConnectionPickerWindow.xaml</DependentUpon>
     </Compile>
+    <Compile Include="GridToEmail\EmailAddresses.cs" />
+    <Compile Include="GridToEmail\EmailAttachment.cs" />
+    <Compile Include="GridToEmail\EmailBodyContent.cs" />
+    <Compile Include="GridToEmail\EmailBodyRenderer.cs" />
+    <Compile Include="GridToEmail\EmailTransport.cs" />
+    <Compile Include="GridToEmail\EmailExportPlan.cs" />
+    <Compile Include="GridToEmail\RecipientEditor.xaml.cs">
+      <DependentUpon>RecipientEditor.xaml</DependentUpon>
+    </Compile>
     <Compile Include="GridToEmail\ToolWindowGridToEmail.cs" />
     <Compile Include="GridToEmail\ToolWindowGridToEmailCommand.cs" />
     <Compile Include="GridToEmail\ToolWindowGridToEmailControl.xaml.cs">
@@ -680,6 +689,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="DataTransfer\SavedConnectionPickerWindow.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="GridToEmail\RecipientEditor.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

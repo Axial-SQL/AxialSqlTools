@@ -905,7 +905,10 @@ namespace AxialSqlTools
             return (GridControl)((ContainerControl)((ContainerControl)control).ActiveControl).ActiveControl;
         }
 
-        public static List<DataTable> GetDataTables()
+        public static List<DataTable> GetDataTables() => GetDataTables(failOnError: false);
+
+        // Email must never offer a partial export when a grid could not be read.
+        internal static List<DataTable> GetDataTables(bool failOnError)
         {
             List<DataTable> dataTables = new List<DataTable>();
 
@@ -940,17 +943,20 @@ namespace AxialSqlTools
                 {
                     if (!(GetNonPublicField(gridContainer, "m_grid") is GridControl grid))
                     {
+                        if (failOnError) throw new InvalidOperationException("Cannot read this result grid.");
                         continue;
                     }
 
                     var gridStorage = grid.GridStorage;
                     if (gridStorage is null)
                     {
+                        if (failOnError) throw new InvalidOperationException("Cannot read this result grid.");
                         continue;
                     }
 
                     if (!(GetNonPublicField(gridStorage, "m_schemaTable") is DataTable schemaTable))
                     {
+                        if (failOnError) throw new InvalidOperationException("Cannot read this result grid.");
                         continue;
                     }
 
@@ -964,6 +970,8 @@ namespace AxialSqlTools
                     }
 
                     var data = new DataTable();
+                    if (failOnError && grid.ContainsFocus)
+                        data.ExtendedProperties["FocusedGrid"] = true;
 
                     for (int c = 0; c < schemaTable.Rows.Count; c++)
                     {
@@ -971,6 +979,7 @@ namespace AxialSqlTools
                         var columnType = schemaTable.Rows[c][12] as Type;
 
                         if (columnType == typeof(Guid)
+                                || columnType == typeof(TimeSpan)
                                 || columnType == typeof(DateTime)
                                 || columnType == typeof(DateTimeOffset)
                                 || columnType == typeof(byte[]))
@@ -996,7 +1005,8 @@ namespace AxialSqlTools
                         }
                     }
 
-                    for (long i = 0; i < gridStorage.NumRows(); i++)
+                    long rowCount = gridStorage.NumRows();
+                    for (long i = 0; i < rowCount; i++)
                     {
                         var rowItems = new List<object>();
 
@@ -1034,13 +1044,18 @@ namespace AxialSqlTools
                         data.Rows.Add(rowItems.ToArray());
                     }
 
-                    data.AcceptChanges();
+                    if (failOnError && (!ReferenceEquals(grid.GridStorage, gridStorage) ||
+                        gridStorage.NumRows() != rowCount ||
+                        !ReferenceEquals(GetNonPublicField(gridStorage, "m_schemaTable"), schemaTable)))
+                        throw new InvalidOperationException("The result grid changed while it was copied.");
 
+                    data.AcceptChanges();
                     dataTables.Add(data);
                 }
             }
             catch (Exception ex)
             {
+                if (failOnError) throw;
                 _logger?.Error(ex, "Error in GetDataTables");
             }
 
