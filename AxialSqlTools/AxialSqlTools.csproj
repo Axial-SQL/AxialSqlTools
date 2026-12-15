@@ -66,7 +66,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="JobQuickView\JobQuickViewModels.cs" />
+    <Compile Include="JobQuickView\JobQuickViewExecutionHistory.cs" />
+    <Compile Include="JobQuickView\JobQuickViewPresentation.cs" />
     <Compile Include="JobQuickView\JobQuickViewService.cs" />
+    <Compile Include="JobQuickView\JobQuickViewWindow.History.cs">
+      <DependentUpon>JobQuickViewWindow.xaml</DependentUpon>
+    </Compile>
     <Compile Include="JobQuickView\JobQuickViewCommand.cs" />
     <Compile Include="JobQuickView\JobQuickViewPane.cs" />
     <Compile Include="JobQuickView\JobQuickViewSelection.cs" />
@@ -594,6 +599,10 @@
     <Content Include="Resources\wizard.png" />
   </ItemGroup>
   <ItemGroup>
+    <Page Include="JobQuickView\JobQuickViewStyles.xaml">
+      <Generator>MSBuild:Compile</Generator>
+      <SubType>Designer</SubType>
+    </Page>
     <Page Include="JobQuickView\JobQuickViewWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
