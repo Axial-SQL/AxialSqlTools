@@ -1,7 +1,5 @@
-using Aurora;
 using EnvDTE;
 using EnvDTE80;
-using Microsoft.VisualStudio.CommandBars;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using Microsoft.VisualStudio;
@@ -13,7 +11,6 @@ using System.ComponentModel.Design;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
-using System.Windows.Forms;
 using Task = System.Threading.Tasks.Task;
 
 namespace AxialSqlTools
@@ -36,7 +33,7 @@ namespace AxialSqlTools
     /// </para>
     /// </remarks>
     [PackageRegistration(UseManagedResourcesOnly = true, AllowsBackgroundLoading = true)]
-    [ProvideBindingPath] // Resolve ScottPlot and its managed dependencies from the VSIX folder.
+    [ProvideBindingPath]
     [Guid(AxialSqlToolsPackage.PackageGuidString)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.NoSolution_string, PackageAutoLoadFlags.BackgroundLoad)]
     [ProvideAutoLoad(VSConstants.UICONTEXT.SolutionExists_string, PackageAutoLoadFlags.BackgroundLoad)]
@@ -45,10 +42,11 @@ namespace AxialSqlTools
     [ProvideMenuResource("Menus.ctmenu", 1)]
     [ProvideToolWindow(typeof(SettingsWindow), Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(AboutWindow), Style = VsDockStyle.MDI)]
-    [ProvideToolWindow(typeof(ToolWindowGridToEmail), Style = VsDockStyle.MDI)]
-    [ProvideToolWindow(typeof(HealthDashboard_Server), Style = VsDockStyle.MDI)]
+    [ProvideToolWindow(typeof(ToolWindowGridToEmail), MultiInstances = true, Style = VsDockStyle.MDI, DocumentLikeTool = true, Transient = true)]
+    [ProvideToolWindow(typeof(HealthDashboard_Server), MultiInstances = true, Style = VsDockStyle.MDI, DocumentLikeTool = true, Transient = true)]
     [ProvideToolWindow(typeof(DataCompare.DataCompareWindow), MultiInstances = true, Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(PivotGrid.PivotGridWindow), MultiInstances = true, Style = VsDockStyle.MDI)]
+    [ProvideToolWindow(typeof(JobQuickView.JobQuickViewPane), MultiInstances = true, Style = VsDockStyle.MDI, DocumentLikeTool = true, Transient = true)]
     [ProvideToolWindow(typeof(DataTransferWindow), Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(SqlServerBuildsWindow), Style = VsDockStyle.MDI)]
     [ProvideToolWindow(typeof(QueryHistoryWindow), Style = VsDockStyle.MDI)]
@@ -70,6 +68,8 @@ namespace AxialSqlTools
         public event EventHandler SQLBuildsChanged;
 
         private Task _sqlBuildsRefreshTask;
+        private Task _sqlBuildsStartupTask;
+        private JobQuickView.JobQuickViewCommand _jobQuickViewCommand;
 
         public Task RefreshSqlServerBuildsAsync(string localFile = null)
         {
@@ -80,12 +80,15 @@ namespace AxialSqlTools
 
         private async Task RefreshSqlServerBuildsCoreAsync(string localFile)
         {
+            DisposalToken.ThrowIfCancellationRequested();
             SQLBuildsIsLoading = true;
             SQLBuildsChanged?.Invoke(this, EventArgs.Empty);
             try
             {
-                var result = await Task.Run(() => SQLBuilds.DownloadSqlServerBuildInfo(localFile));
-                await JoinableTaskFactory.SwitchToMainThreadAsync();
+                var result = await Task.Run(() => SQLBuilds.DownloadSqlServerBuildInfo(localFile), DisposalToken);
+                DisposalToken.ThrowIfCancellationRequested();
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                DisposalToken.ThrowIfCancellationRequested();
                 SQLBuildsLoadState = result;
                 if (result.HasData)
                 {
@@ -93,6 +96,7 @@ namespace AxialSqlTools
                     SQLBuildsLastSuccess = result;
                 }
             }
+            catch (OperationCanceledException) when (DisposalToken.IsCancellationRequested) { }
             catch (Exception ex)
             {
                 _logger?.Error(ex, "SQL Server build refresh failed.");
@@ -103,7 +107,32 @@ namespace AxialSqlTools
             finally
             {
                 SQLBuildsIsLoading = false;
-                SQLBuildsChanged?.Invoke(this, EventArgs.Empty);
+                if (!DisposalToken.IsCancellationRequested)
+                    SQLBuildsChanged?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        private async Task InitializeSqlServerBuildsAsync()
+        {
+            try
+            {
+                // Defer the menu update and loading event as well as the download.
+                await Task.Yield();
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                DisposalToken.ThrowIfCancellationRequested();
+                var menuService = await GetServiceAsync(typeof(IMenuCommandService)) as OleMenuCommandService;
+                await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+                DisposalToken.ThrowIfCancellationRequested();
+                MenuCommand command = menuService?.FindCommand(new CommandID(SqlServerBuildsWindowCommand.CommandSet,
+                    SqlServerBuildsWindowCommand.CommandId));
+                if (command != null) command.Visible = true;
+                DisposalToken.ThrowIfCancellationRequested();
+                await RefreshSqlServerBuildsAsync();
+            }
+            catch (OperationCanceledException) when (DisposalToken.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                _logger?.Error(ex, "SQL Server build startup refresh failed.");
             }
         }
 
@@ -180,18 +209,23 @@ namespace AxialSqlTools
             PackageInstance = this;
 
             InitializeLogging();
+            _logger.Info("Axial SQL Tools package initialization started.");
 
             try
             {
-                await FormatQueryCommand.InitializeAsync(this);
                 await RefreshTemplatesCommand.InitializeAsync(this);
                 await OpenTemplatesFolderCommand.InitializeAsync(this);
+                // Queue templates as soon as their static actions are bound.
+                // Unrelated command registration and editor events must not delay them.
+                StartQueryTemplatesInitialization();
+                await FormatQueryCommand.InitializeAsync(this);
                 await ExportGridToExcelCommand.InitializeAsync(this);
                 await ExportGridToGoogleSheetCommand.InitializeAsync(this);
                 await SettingsWindowCommand.InitializeAsync(this);
                 await AboutWindowCommand.InitializeAsync(this);
                 await ScriptSelectedObject.InitializeAsync(this);
                 await OpenInObjectExplorerCommand.InitializeAsync(this);
+                _jobQuickViewCommand = await JobQuickView.JobQuickViewCommand.InitializeAsync(this);
                 await ExportGridToAsInsertsCommand.InitializeAsync(this);
                 await ToolWindowGridToEmailCommand.InitializeAsync(this);
                 await HealthDashboard_ServerCommand.InitializeAsync(this);
@@ -207,7 +241,6 @@ namespace AxialSqlTools
                 await QuickSearchWindowCommand.InitializeAsync(this);
                 await SnippetManagerWindowCommand.InitializeAsync(this);
                 await SelectCurrentStatementCommand.InitializeAsync(this);
-                await ToggleBlockCommentCommand.InitializeAsync(this);
                 await SortSelectedTextCommand.InitializeAsync(this);
 
                 UpdateChecker.ScheduleCheck(this, SettingsManager.GetEnableUpdateChecks());
@@ -222,8 +255,6 @@ namespace AxialSqlTools
             {
 
                 DTE2 application = GetGlobalService(typeof(DTE)) as DTE2;
-                IVsProfferCommands3 profferCommands3 = await base.GetServiceAsync(typeof(SVsProfferCommands)) as IVsProfferCommands3;
-                OleMenuCommandService oleMenuCommandService = await GetServiceAsync(typeof(IMenuCommandService)) as OleMenuCommandService;
 
                 var command = application.Commands.Item("Query.Execute");
                 m_queryExecuteEvent = application.Events.get_CommandEvents(command.Guid, command.ID);
@@ -237,30 +268,9 @@ namespace AxialSqlTools
                 windowEvents.WindowActivated += new _dispWindowEvents_WindowActivatedEventHandler(WindowActivated_Event);
                 windowEvents.WindowClosing += new _dispWindowEvents_WindowClosingEventHandler(WindowClosing_Event);
 
+                // The active editor may predate this package's asynchronous initialization.
+                WindowActivated_Event(application.ActiveWindow, null);
                 StartActiveWindowConnectionMonitor();
-
-                // "File.ConnectObjectExplorer"
-                // "Query.Connect"
-                // 
-
-                //---------------------------------------------------------------------------
-                // Query Templates
-                ImageList icons = new ImageList();
-                icons.Images.Add(Resources.script);
-
-                m_plugin = new Plugin(application, profferCommands3, icons, oleMenuCommandService, "AxialSqlTools", "Aurora.Connect");
-
-                CommandBar commandBar = m_plugin.AddCommandBar("Axial SQL Tools", MsoBarPosition.msoBarTop);
-                m_commandRegistry = new CommandRegistry(m_plugin, commandBar, new Guid(PackageGuidString), new Guid(PackageGuidGroup));
-
-                m_commandBarQueryTemplates = m_plugin.AddCommandBarMenu("Query Templates", MsoBarPosition.msoBarTop, null);
-
-                //---------------------------------------------------------------------------
-                LoadGlobalSnippets();
-                SnippetService.ReloadSnippets();
-
-                //---------------------------------------------------------------------------
-                RefreshTemplatesList();
 
             }
             catch (Exception ex)
@@ -281,23 +291,26 @@ namespace AxialSqlTools
 
             try
             {
-                await JoinableTaskFactory.SwitchToMainThreadAsync();
-                MenuCommand CmdSqlServerBuilds = m_plugin.MenuCommandService.FindCommand(new CommandID(SqlServerBuildsWindowCommand.CommandSet, SqlServerBuildsWindowCommand.CommandId));
-                CmdSqlServerBuilds.Visible = true;
-                await RefreshSqlServerBuildsAsync();
-
+                LoadGlobalSnippets();
+                SnippetService.ReloadSnippets();
             }
             catch (Exception ex)
             {
-                _logger.Error(ex, "An exception occurred");
+                _logger.Error(ex, "Could not load snippets.");
             }
 
+            // Keep the observed download task separate from package initialization.
+            // A slow network response must not postpone package-load completion.
+            _sqlBuildsStartupTask = InitializeSqlServerBuildsAsync();
+            _logger.Info("Axial SQL Tools package initialization completed.");
         }
 
         protected override void Dispose(bool disposing)
         {
             if (disposing)
             {
+                _jobQuickViewCommand?.Dispose();
+                _templateIcons?.Dispose();
                 UpdateChecker.LaunchDeferredUpdateOnClose();
             }
 

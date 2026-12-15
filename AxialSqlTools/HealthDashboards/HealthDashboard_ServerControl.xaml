@@ -1,329 +1,326 @@
-﻿<UserControl x:Class="AxialSqlTools.HealthDashboard_ServerControl"
+<UserControl x:Class="AxialSqlTools.HealthDashboard_ServerControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:plot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
-             mc:Ignorable="d"
-             d:DesignHeight="500" d:DesignWidth="1000"
-             x:Name="MyToolWindow"
+             xmlns:local="clr-namespace:AxialSqlTools"
+             FontFamily="Segoe UI" FontSize="13"
              Background="{DynamicResource AxialThemeBackgroundBrush}"
              Foreground="{DynamicResource AxialThemeForegroundBrush}">
-
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml" />
+                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="PanelBox" TargetType="Border">
+                <Setter Property="BorderBrush" Value="{DynamicResource HealthEdge}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="4"/>
+                <Setter Property="Padding" Value="14,12"/>
+                <Setter Property="Margin" Value="0,0,0,14"/>
+            </Style>
+            <Style x:Key="Heading" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="15"/>
+                <Setter Property="FontWeight" Value="SemiBold"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+            </Style>
+            <Style x:Key="Note" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{DynamicResource HealthMuted}"/>
+                <Setter Property="FontSize" Value="12"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+            </Style>
+            <Style x:Key="Link" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}"/>
+                <Setter Property="Padding" Value="6,4"/>
+                <Setter Property="Cursor" Value="Hand"/>
+            </Style>
+            <Style x:Key="Choice" TargetType="RadioButton">
+                <Setter Property="Foreground" Value="{DynamicResource HealthMuted}"/>
+                <Setter Property="Padding" Value="11,9"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Border" BorderBrush="Transparent" Background="Transparent"
+                                    BorderThickness="0,0,0,3" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Border" Property="Background" Value="{DynamicResource AxialThemeHeaderBackgroundBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AxialThemeAccentBrush}"/>
+                                    <Setter TargetName="Border" Property="Background" Value="{DynamicResource HealthTint}"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AxialThemeForegroundBrush}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="Values" TargetType="DataGrid" BasedOn="{StaticResource AxialThemedDataGridStyle}">
+                <Setter Property="IsReadOnly" Value="True"/>
+                <Setter Property="AutoGenerateColumns" Value="False"/>
+                <Setter Property="CanUserAddRows" Value="False"/>
+                <Setter Property="CanUserResizeRows" Value="False"/>
+                <Setter Property="HeadersVisibility" Value="Column"/>
+                <Setter Property="SelectionMode" Value="Single"/>
+                <Setter Property="RowHeight" Value="32"/>
+                <Setter Property="ColumnHeaderHeight" Value="31"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource HealthEdge}"/>
+                <Setter Property="MaxHeight" Value="320"/>
+                <Setter Property="Margin" Value="0,10,0,0"/>
+                <Setter Property="ClipboardCopyMode" Value="IncludeHeader"/>
+            </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-
-    <Grid Background="{DynamicResource AxialThemeBackgroundBrush}">
-        <!-- Overall layout: header row (Auto) + main content row (*) -->
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-
-        <!-- Header -->
-        <DockPanel Grid.Row="0" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Margin="0,0,0,5">
-            <TextBlock DockPanel.Dock="Left" Margin="5" VerticalAlignment="Center" 
-                       FontWeight="Bold" FontSize="18">
-                Server Health Dashboard
-            </TextBlock>
-            <TextBlock DockPanel.Dock="Left" Margin="10,5,0,5" VerticalAlignment="Center">
-                <Run Text="Feature description in"/>
-                <Run Text=" "/>
-                <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Server-Health-Dashboard"
-                           RequestNavigate="WikiLink_RequestNavigate">
-                    <Run Text="Wiki"/>
-                </Hyperlink>
-            </TextBlock>
-            <Label DockPanel.Dock="Left" Margin="5" VerticalAlignment="Center" 
-                   Content="(have not been updated yet)" x:Name="LastUpdateLabel"/>
-            <CheckBox DockPanel.Dock="Right" Margin="5" x:Name="CheckBox_StopBlinking" 
-                      Content="Be quiet" VerticalAlignment="Center"/>
+        <DockPanel Margin="18,14,18,8">
+            <WrapPanel x:Name="HeaderActions" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <TextBlock Text="Snapshot" Style="{StaticResource Note}" Margin="0,0,7,0"/>
+                <ComboBox x:Name="Snapshots" Width="122" Height="30" MaxDropDownHeight="330"
+                          AutomationProperties.Name="Snapshot" DropDownOpened="SnapshotOpened"
+                          SelectionChanged="SnapshotSelected"/>
+                <Button Margin="10,0,0,0" Padding="12,5" Click="SummaryClick" x:Name="SummaryButton"
+                        Content="Incident summary" IsEnabled="False"/>
+            </WrapPanel>
+            <StackPanel>
+                <TextBlock x:Name="ServerTitle" Text="Server Health" FontWeight="SemiBold" FontSize="20" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="ServerSubtitle" Style="{StaticResource Note}" Margin="0,3,0,0" Text="Open Server Health from Object Explorer."/>
+            </StackPanel>
         </DockPanel>
-
-        <!-- Main Content -->
-        <TabControl Grid.Row="1" Margin="5">
-            <!-- TAB 1: Server Metrics Summary -->
-            <TabItem Header="Server Metrics Summary">
-                <Grid Margin="0">
-                    <!-- Define rows and columns for this tab -->
-                    <Grid.RowDefinitions>
-                        <!-- Row 0: Version info (spans columns 0 and 1) -->
-                        <RowDefinition Height="Auto"/>
-                        <!-- Row 1: Left & middle columns for labels, right column for chart -->
-                        <RowDefinition Height="Auto"/>
-                        <!-- Row 2: Exception label -->
-                        <RowDefinition Height="Auto"/>
-                        <!-- Row 3: Wait Stats plot -->
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
+        <Border Grid.Row="1" BorderBrush="{DynamicResource HealthEdge}" BorderThickness="0,0,0,1">
+            <WrapPanel x:Name="Navigation" Margin="7,0" RadioButton.Checked="Navigate">
+                <RadioButton Style="{StaticResource Choice}" Content="Overview"/>
+                <RadioButton Style="{StaticResource Choice}" Content="Activity"/>
+                <RadioButton Style="{StaticResource Choice}" Content="Waits"/>
+                <RadioButton Style="{StaticResource Choice}" Content="Storage"/>
+                <RadioButton x:Name="AgTab" Style="{StaticResource Choice}" Content="Always On"/>
+                <RadioButton Style="{StaticResource Choice}" Content="Instance"/>
+                <RadioButton Style="{StaticResource Choice}" Content="Jobs &amp; backups"/>
+            </WrapPanel>
+        </Border>
+        <Border Grid.Row="2" x:Name="Notice" Padding="16,7" Background="{DynamicResource HealthWarningBackground}" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="DetailsButton" DockPanel.Dock="Right" Content="Details" Style="{StaticResource Link}" Click="ErrorDetails"/>
+                <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+        </Border>
+        <ScrollViewer Grid.Row="3" x:Name="Scroll" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="ScrollWheel">
+            <StackPanel x:Name="Body" Margin="16,15,16,0" Visibility="Collapsed">
+                <StackPanel x:Name="Overview">
+                    <Border x:Name="Alert" Margin="0,0,0,14" BorderThickness="4,0,0,0" Padding="14,12">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" x:Name="Inspect" Style="{StaticResource AxialPrimaryButtonStyle}"
+                                    Click="InspectClick" Margin="10,0,0,0" Padding="13,7"
+                                    HorizontalAlignment="Left" VerticalAlignment="Center"/>
+                            <StackPanel>
+                                <TextBlock x:Name="AlertTitle" Style="{StaticResource Heading}" FontSize="16"/>
+                                <TextBlock x:Name="AlertText" Style="{StaticResource Note}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource PanelBox}" Padding="0">
+                        <UniformGrid x:Name="Tiles" Columns="5" RadioButton.Checked="MetricChanged"/>
+                    </Border>
+                </StackPanel>
+                <Grid x:Name="ChartArea">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*"/>
-                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-
-                    <!-- Row 0: Version Info, spanning columns 0 and 1 -->
-                    <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" 
-                                Orientation="Horizontal" Margin="0">
-                        <Label Content="Version:" Width="100" Margin="0,0,10,0"/>
-                        <StackPanel Orientation="Vertical">
-                            <Label x:Name="Label_ServerVersion" 
-                                   Content="Microsoft SQL Server 2022 (RTM-CU17)..." 
-                                   FontWeight="Bold"/>
-                            <TextBlock x:Name="TextBlockNewVersion" Visibility="Collapsed">
-                                <Hyperlink Click="HyperlinkOpenNewVersionLink_Click">
-                                    <Run x:Name="HyperlinkOpenNewVersionLink" 
-                                         Text="A new version is now available!"/>
-                                </Hyperlink>
-                            </TextBlock>
-                        </StackPanel>
-
-                        
-                    </StackPanel>
-
-                    <!-- Row 1, Column 0: Basic server info (left panel) -->
-                    <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Vertical" Margin="0">
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Server name:" Width="150"/>
-                            <Label Content="= server name =" x:Name="Label_ServerName" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Service name:" Width="150"/>
-                            <Label Content="= service name =" x:Name="Label_ServiceName" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Uptime:" Width="150"/>
-                            <Label Content="= server uptime =" x:Name="Label_Uptime" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Response Time (ms):" Width="150"/>
-                            <Label Content="= response time =" x:Name="Label_ResponseTime" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="CPU %:" Width="150"/>
-                            <Label Content="= current CPU load =" x:Name="Label_CpuLoad" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Active Connections:" Width="150"/>
-                            <Label Content="= open connections =" x:Name="Label_ConnectionCount" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Encrypted Connections:" Width="150"/>
-                            <Label Content="= enc connections =" x:Name="Label_ConnectionCountEnc" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <TextBlock Padding="5" Width="150" VerticalAlignment="Center">
-                                <Hyperlink Click="buttonUserDatabasesInfo_Click">User Databases:</Hyperlink>
-                            </TextBlock>
-                            <Label Content="= db status =" x:Name="Label_DatabaseStatus" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Total Data File Size (Gb):" Width="150"/>
-                            <Label Content="= data file size =" x:Name="Label_DataFileSizeGb" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <TextBlock Padding="5" Width="150" VerticalAlignment="Center">
-                                <Hyperlink Click="buttonDatabaseLogInfo_Click">Total Log File Size (Gb):</Hyperlink>
-                            </TextBlock>
-                            <Label Content="= log file size =" x:Name="Label_LogFileSizeGb" FontWeight="Bold"/>
-                        </StackPanel>
-                    </StackPanel>
-
-                    <!-- Row 1, Column 1: Performance metrics (middle panel) -->
-                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Vertical" Margin="0">
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <!-- Optional: "See Current Activity" link can be placed here -->
-                            <Label Content="See Current Activity:" VerticalAlignment="Center" Width="150"/>
-                            <TextBlock x:Name="LinkRunSpWhoIsActive" Visibility="Collapsed" 
-                                       Padding="5" Width="200" VerticalAlignment="Center">
-                                <Hyperlink Click="buttonRunSpWhoIsActive_Click">
-                                    Run [dbo].[sp_WhoIsActive]
-                                </Hyperlink>
-                            </TextBlock>
-                            <TextBlock x:Name="LinkDeploySpWhoIsActive" Visibility="Collapsed" 
-                                       Padding="5" Width="200" VerticalAlignment="Center">
-                                <Hyperlink Click="buttonDeploySpWhoIsActive_Click">
-                                    Deploy [dbo].[sp_WhoIsActive] first
-                                </Hyperlink>
-                            </TextBlock>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Memory:" Width="150"/>
-                            <Label Content="= used / total memory =" x:Name="Label_MemoryInfo" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Page Life Expectancy:" Width="150"/>
-                            <Label Content="= PLE =" x:Name="Label_PLE" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Batch Requests/sec:" Width="150"/>
-                            <Label Content="= Batch Requests/sec =" x:Name="Label_BatchRequestsSec" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="SQL Compilations/sec:" Width="150"/>
-                            <Label Content="= SQL Compilations/sec =" x:Name="Label_SQLCompilationsSec" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <TextBlock Padding="5" Width="150" VerticalAlignment="Center">
-                                <Hyperlink Click="buttonBlockedRequests_Click">Blocked Requests:</Hyperlink>
-                            </TextBlock>
-                            <Label Content="= blocked request =" x:Name="Label_BlockedRequestCount" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Lock Wait Time (sec):" Width="150"/>
-                            <Label Content="= wait time =" x:Name="Label_BlockedTotalWaitTime" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <TextBlock Padding="5" Width="150" VerticalAlignment="Center">
-                                <Hyperlink Click="buttonAlwaysOn_Click">AlwaysOn:</Hyperlink>
-                            </TextBlock>
-                            <Label Content="= health =" x:Name="Label_AlwaysOnHealth" FontWeight="Bold"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2">
-                            <Label Content="Queue Sizes (Gb):" Width="150"/>
-                            <StackPanel Orientation="Horizontal">
-                                <Label Content="= log send queue =" x:Name="Label_AlwaysOnLogSendQueue" FontWeight="Bold"/>
-                                <Label Content="= redo queue =" x:Name="Label_AlwaysOnRedoQueue" FontWeight="Bold"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </StackPanel>
-
-                    <!-- Row 1, Column 2: Disk info chart (right panel) -->
-                    <StackPanel Grid.Row="1" Grid.Column="2" Margin="5">
-                        <plot:WpfPlot x:Name="DiskInfoModel" Width="400" Height="250"
-                                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                    </StackPanel>
-
-                    <!-- Row 2: Exception label -->
-                    <Label Grid.Row="2" Grid.ColumnSpan="3" HorizontalAlignment="Center"
-                           x:Name="LabelInternalException" Margin="5"/>
-
-                    <!-- Row 3: Wait Stats plot -->
-                    <plot:WpfPlot Grid.Row="3" Grid.ColumnSpan="3" x:Name="WaitStatsModel"
-                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                </Grid>
-            </TabItem>
-            
-            <!-- Performance: all nine charts share the available tab space. -->
-            <TabItem Header="Performance (15m)">
-                <UniformGrid Columns="3" Rows="3" Margin="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_CpuUtilization" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_BatchRequests" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_UserConnections" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_Transactions" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_LockWaits" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_MemoryGrantsPending" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_PageReads" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_TotalServerMemory" MinWidth="0" MinHeight="0" />
-                    </Border>
-                    <Border Margin="3" BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <plot:WpfPlot x:Name="PerfChart_PageLifeExpectancy" MinWidth="0" MinHeight="0" />
-                    </Border>
-                </UniformGrid>
-            </TabItem>
-            
-            <!-- TAB 2: Database Backups -->
-            <TabItem Header="Database Backups" Visibility="Hidden">
-                <Grid Margin="0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="3*"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Row 0: Backup controls -->
-                    <StackPanel Grid.Row="0" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="5">
-                        <Button x:Name="BackupTimelineModelRefresh" Content="Refresh Graph"
-                                Click="BackupTimelineModelRefresh_Click" Margin="5"/>
-                        <Label Content="For the past" VerticalAlignment="Center"/>
-                        <TextBox x:Name="BackupTimelinePeriodNumberTextBox"
-                                 Width="30"
-                                 TextAlignment="Right"
-                                 VerticalContentAlignment="Center"
-                                 PreviewTextInput="BackupTimelinePeriodNumberTextBox_PreviewTextInput"
-                                 TextChanged="BackupTimelinePeriodNumberTextBox_TextChanged"
-                                 VerticalAlignment="Center" Margin="5"/>
-                        <Label Content="days" VerticalAlignment="Center"/>
-                        <CheckBox Margin="5" Name="DatabaseBackupHistoryIncludeFULL" 
-                                  Content="Include FULL" VerticalAlignment="Center"/>
-                        <CheckBox Margin="5" Name="DatabaseBackupHistoryIncludeDIFF" 
-                                  Content="Include DIFF" VerticalAlignment="Center"/>
-                        <CheckBox Margin="5" Name="DatabaseBackupHistoryIncludeLOG" 
-                                  Content="Include LOG" VerticalAlignment="Center"/>
-                    </StackPanel>
-
-                    <!-- Row 1: Additional backup info -->
-                    <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="5">
-                        <TextBlock Padding="5" Width="150" VerticalAlignment="Center">
-                            <Hyperlink Click="buttonDetailedBackupInfo_Click">Last Backup Info</Hyperlink>
-                        </TextBlock>
-                    </StackPanel>
-
-                    <!-- Row 2: Plots -->
-                    <plot:WpfPlot Grid.Row="2" Grid.Column="0" x:Name="BackupTimelineModel"
-                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                    <plot:WpfPlot Grid.Row="2" Grid.Column="1" x:Name="BackupSizeModel"
-                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                    <Border Style="{StaticResource PanelBox}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*" MinHeight="190"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" RadioButton.Checked="RangeChanged" VerticalAlignment="Top">
+                                    <RadioButton Content="5m" Tag="5" Style="{StaticResource Choice}" Padding="10,5"/>
+                                    <RadioButton Content="15m" Tag="15" Style="{StaticResource Choice}" Padding="10,5" IsChecked="True"/>
+                                    <RadioButton Content="1h" Tag="60" Style="{StaticResource Choice}" Padding="10,5"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock x:Name="ChartTitle" Style="{StaticResource Heading}"/>
+                                    <TextBlock x:Name="ChartUnit" Style="{StaticResource Note}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <local:HealthChart Grid.Row="1" x:Name="Chart" Margin="0,10,0,3" MinHeight="186"/>
+                            <DockPanel Grid.Row="2">
+                                <Button DockPanel.Dock="Right" x:Name="Drill" Style="{StaticResource Link}" Click="DrillClick"/>
+                                <WrapPanel x:Name="Legend"/>
+                                <TextBlock x:Name="ChartStats" Style="{StaticResource Note}"/>
+                            </DockPanel>
+                        </Grid>
+                    </Border>
+                    <Border x:Name="CheckPanel" Grid.Column="1" Margin="14,0,0,14" Padding="0" Style="{StaticResource PanelBox}">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="13,12,13,10">
+                                <TextBlock DockPanel.Dock="Right" x:Name="CheckCount" Style="{StaticResource Note}"/>
+                                <TextBlock Text="Health checks" Style="{StaticResource Heading}"/>
+                            </DockPanel>
+                            <UniformGrid Columns="1" x:Name="Checks"/>
+                        </DockPanel>
+                    </Border>
                 </Grid>
-            </TabItem>
-
-            <!-- TAB 3: Agent Jobs -->
-            <TabItem Header="Agent Jobs" Visibility="Hidden">
-                <Grid Margin="0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <!-- Row 0: Agent Jobs controls -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="5">
-                        <Button x:Name="AgentJobsTimelineModelRefresh" Content="Refresh Graph"
-                                Click="AgentJobsTimelineModelRefresh_Click" Margin="5"/>
-                        <Label Content="For the past" VerticalAlignment="Center"/>
-                        <TextBox x:Name="AgentJobsTimelinePeriodNumberTextBox"
-                                 Width="30"
-                                 TextAlignment="Right"
-                                 VerticalContentAlignment="Center"
-                                 PreviewTextInput="AgentJobsTimelinePeriodNumberTextBox_PreviewTextInput"
-                                 TextChanged="AgentJobsTimelinePeriodNumberTextBox_TextChanged"
-                                 VerticalAlignment="Center" Margin="5"/>
-                        <Label Content="days" VerticalAlignment="Center"/>
-                        <CheckBox Margin="5" Name="AgentJobsUnsuccessfulOnly"
-                                  Content="Unsuccessful executions only" VerticalAlignment="Center"/>
+                <StackPanel x:Name="Activity" Visibility="Collapsed">
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <WrapPanel>
+                                <ComboBox x:Name="ActivityMode" SelectedIndex="0" MinWidth="155" SelectionChanged="ActivityChanged" AutomationProperties.Name="Activity view">
+                                    <ComboBoxItem Content="Blocking chain"/>
+                                    <ComboBoxItem Content="Top CPU requests"/>
+                                </ComboBox>
+                                <Button Content="Open blocking SQL" Click="Diagnostics" Tag="Blocking" Margin="10,0,0,0"/>
+                                <Button Click="Diagnostics" Tag="Who" Margin="6,0,0,0"><TextBlock Text="sp_WhoIsActive SQL"/></Button>
+                            </WrapPanel>
+                            <TextBlock x:Name="SessionCount" Style="{StaticResource Note}" Margin="0,8,0,0"/>
+                            <DataGrid x:Name="Sessions" Style="{StaticResource Values}" SelectionChanged="SessionChanged"/>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="SessionPanel" Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button x:Name="LoadSql" Content="Show SQL text" DockPanel.Dock="Right" Click="ReadSql"/>
+                                <TextBlock x:Name="SessionName" Style="{StaticResource Heading}"/>
+                            </DockPanel>
+                            <TextBlock x:Name="SessionFacts" TextWrapping="Wrap" Margin="0,9,0,5"/>
+                            <TextBox x:Name="Statement" IsReadOnly="True" FontFamily="Consolas" FontSize="13" MaxHeight="210" MinHeight="48"
+                                     TextWrapping="Wrap" Padding="9" VerticalScrollBarVisibility="Auto" Visibility="Collapsed"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <Border x:Name="WaitPanel" Style="{StaticResource PanelBox}" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource Heading}" Text="Top wait types"/>
+                        <TextBlock x:Name="WaitInfo" Style="{StaticResource Note}" Margin="0,4,0,0"/>
+                        <DataGrid x:Name="WaitGrid" Style="{StaticResource Values}"/>
                     </StackPanel>
-
-                    <!-- Row 1: Plot -->
-                    <plot:WpfPlot Grid.Row="1" x:Name="AgentJobsTimelineModel"
-                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
-                </Grid>
-            </TabItem>
-
-
-
-        </TabControl>
+                </Border>
+                <StackPanel x:Name="StoragePanel" Visibility="Collapsed">
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Log usage SQL" Click="Diagnostics" Tag="Log"/>
+                                <TextBlock Style="{StaticResource Heading}" Text="Volume capacity and I/O"/>
+                            </DockPanel>
+                            <TextBlock x:Name="VolumeInfo" Style="{StaticResource Note}" Margin="0,5,0,0"/>
+                            <DataGrid x:Name="Volumes" Style="{StaticResource Values}" SelectionChanged="VolumeChanged"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <TextBlock x:Name="FilesHeading" Style="{StaticResource Heading}"/>
+                            <DataGrid x:Name="Files" Style="{StaticResource Values}" MaxHeight="215"/>
+                            <TextBlock x:Name="TempUsage" TextWrapping="Wrap" Margin="0,12,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="AgPanel" Visibility="Collapsed">
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Availability SQL" Click="Diagnostics" Tag="AG"/>
+                                <TextBlock Style="{StaticResource Heading}" Text="Availability replicas"/>
+                            </DockPanel>
+                            <TextBlock x:Name="AgInfo" Style="{StaticResource Note}" Margin="0,4,0,0"/>
+                            <DataGrid x:Name="Replicas" Style="{StaticResource Values}" SelectionChanged="ReplicaChanged"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource Heading}" Text="Replica database queues"/>
+                            <DataGrid x:Name="AgDatabases" Style="{StaticResource Values}"/>
+                            <TextBlock Margin="0,9,0,0" Style="{StaticResource Note}" Text="Send and redo queues are in KB. Lag is shown only when reported by the primary for an active secondary."/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="InstancePanel" Visibility="Collapsed">
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <TextBlock x:Name="InstanceInfo" TextWrapping="Wrap"/>
+                            <DataGrid x:Name="Counters" Style="{StaticResource Values}"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Database SQL" Click="Diagnostics" Tag="Database"/>
+                                <TextBlock x:Name="DatabaseInfo" Style="{StaticResource Heading}"/>
+                            </DockPanel>
+                            <DataGrid x:Name="Databases" Style="{StaticResource Values}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+                <StackPanel x:Name="JobsPanel" Visibility="Collapsed">
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <TextBlock x:Name="JobHeading" Style="{StaticResource Heading}"/>
+                            <TextBlock Text="Latest run and most recent failure or cancellation per job over 24 hours. Times are local to SQL Server." Style="{StaticResource Note}" Margin="0,4,0,0"/>
+                            <DataGrid x:Name="JobGrid" Style="{StaticResource Values}" SelectionChanged="JobChanged" MaxHeight="230"/>
+                            <TextBox x:Name="JobMessage" IsReadOnly="True" MaxHeight="96" TextWrapping="Wrap" BorderThickness="0" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource PanelBox}">
+                        <StackPanel>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Backup SQL" Click="Diagnostics" Tag="Backup"/>
+                                <TextBlock x:Name="BackupHeading" Style="{StaticResource Heading}"/>
+                            </DockPanel>
+                            <WrapPanel Margin="0,9,0,0">
+                                <TextBlock Style="{StaticResource Note}" Text="Full target (hours)"/>
+                                <TextBox x:Name="FullHours" Width="55" Padding="5,3" Margin="6,0,14,0" AutomationProperties.Name="Full backup target in hours"/>
+                                <TextBlock Style="{StaticResource Note}" Text="Log target (minutes)"/>
+                                <TextBox x:Name="LogMinutes" Width="55" Padding="5,3" Margin="6,0,14,0" AutomationProperties.Name="Log backup target in minutes"/>
+                                <Button Content="Apply targets" Click="TargetsClick"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="TargetNotice" Style="{StaticResource Note}" Margin="0,6,0,0"/>
+                            <DataGrid x:Name="Coverage" Style="{StaticResource Values}"/>
+                            <TextBlock Margin="0,9,0,0" Style="{StaticResource Note}" Text="Local msdb only. Excludes copy-only sets and system databases. Missing or inconclusive history is unknown. SIMPLE recovery needs no log backups."/>
+                            <DataGrid x:Name="BackupGrid" Style="{StaticResource Values}" MaxHeight="230"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <Border Grid.Row="4" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Padding="14,6">
+            <DockPanel>
+                <TextBlock x:Name="PollState" Style="{StaticResource Note}" DockPanel.Dock="Right"/>
+                <TextBlock x:Name="Target" Style="{StaticResource Note}"/>
+            </DockPanel>
+        </Border>
+        <Border x:Name="Preview" Grid.RowSpan="5" Visibility="Collapsed" Background="{DynamicResource AxialThemeBackgroundBrush}" Padding="18" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="PreviewKey">
+            <DockPanel>
+                <TextBlock x:Name="PreviewTitle" DockPanel.Dock="Top" Style="{StaticResource Heading}" Margin="0,0,0,12"/>
+                <WrapPanel DockPanel.Dock="Bottom" HorizontalAlignment="Right" Margin="0,12,0,0">
+                    <TextBlock Style="{StaticResource Note}" x:Name="CopyResult" Margin="0,0,12,0"/>
+                    <Button Content="Close" Click="ClosePreview" Padding="16,5"/>
+                    <Button Content="Copy" Click="CopyClick" Style="{StaticResource AxialPrimaryButtonStyle}" Margin="8,0,0,0" Padding="18,5"/>
+                </WrapPanel>
+                <TextBox x:Name="PreviewText" IsReadOnly="True" FontFamily="Consolas" FontSize="14" TextWrapping="Wrap" Padding="12" VerticalScrollBarVisibility="Auto"/>
+            </DockPanel>
+        </Border>
     </Grid>
 </UserControl>

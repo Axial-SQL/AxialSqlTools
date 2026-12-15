@@ -1,0 +1,556 @@
+<UserControl x:Class="AxialSqlTools.JobQuickView.JobQuickViewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
+        Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
+        FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True"
+        Loaded="Window_Loaded" Unloaded="Window_Unloaded" IsVisibleChanged="Window_IsVisibleChanged"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/AxialSqlTools;component/JobQuickView/JobQuickViewStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <!-- Give AvalonEdit finite bounds even in a split SSMS document group. -->
+    <ScrollViewer x:Name="DocumentScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+        <Grid MinWidth="840" MinHeight="525" Width="{Binding ViewportWidth, ElementName=DocumentScroll}"
+              Height="{Binding ViewportHeight, ElementName=DocumentScroll}" SizeChanged="Layout_SizeChanged">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition />
+            </Grid.RowDefinitions>
+
+            <DockPanel Margin="18,12">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button x:Name="RefreshButton" Style="{StaticResource Action}" Click="Refresh_Click" Margin="0,0,10,0"
+                            ToolTip="Refresh the job, schedules, history and selected execution (F5). Keeps unsaved edits.">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Data="M14,6 A6,6 0 1 0 14,11 M14,1 V6 H9" />
+                            <TextBlock Text="Refresh" /><TextBlock Text="F5" FontSize="11" Margin="9,1,0,0" />
+                        </StackPanel>
+                    </Button>
+                    <StackPanel x:Name="StartActions" Orientation="Horizontal">
+                        <Button x:Name="StartButton" Style="{StaticResource Primary}" Click="Start_Click" IsEnabled="False"
+                                AutomationProperties.Name="Start job" ToolTip="Run saved commands from the configured starting step">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Style="{StaticResource Icon}" Data="M2,1 L13,8 2,15 Z" StrokeThickness="0" Width="11"
+                                      Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+                                <TextBlock Text="Start job" />
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="StartMenuButton" Style="{StaticResource Primary}" Margin="1,0,0,0" Padding="8,4" IsEnabled="False"
+                                ToolTip="Start from a specific step" AutomationProperties.Name="Start from a specific step" Click="StartMenu_Click">
+                            <Path Style="{StaticResource Icon}" Width="11" Height="7" Margin="0" Data="{StaticResource Chevron}" />
+                        </Button>
+                    </StackPanel>
+                    <Button x:Name="StopButton" Visibility="Collapsed" Style="{StaticResource Action}" Click="Stop_Click"
+                            Foreground="{DynamicResource QuickManageRedForegroundBrush}" BorderBrush="{DynamicResource QuickManageRedForegroundBrush}">
+                        <StackPanel Orientation="Horizontal">
+                            <Rectangle Width="10" Height="10" Fill="{DynamicResource QuickManageRedForegroundBrush}" Margin="0,0,8,0" />
+                            <TextBlock Text="Stop job" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <Viewbox Width="40" Margin="0,0,15,0">
+                    <Canvas Height="43" Width="43">
+                        <Path Data="M2,8 C2,0 32,0 32,8 V31 C32,40 2,40 2,31 Z M2,8 C2,16 32,16 32,8 M2,19 C2,27 32,27 32,19"
+                              Fill="{DynamicResource QuickManageSelectionBrush}" Stroke="{DynamicResource QuickManageBlueForegroundBrush}" StrokeThickness="2" />
+                        <Ellipse Canvas.Left="19" Canvas.Top="19" Width="24" Height="24" Fill="{DynamicResource AxialThemePrimaryButtonBackgroundBrush}"
+                                 Stroke="{DynamicResource AxialThemeBackgroundBrush}" StrokeThickness="2" />
+                        <Path Data="M31,25 V31 L35,34" Stroke="{DynamicResource AxialThemePrimaryButtonForegroundBrush}" StrokeThickness="2"/>
+                    </Canvas>
+                </Viewbox>
+                <StackPanel>
+                    <Grid HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="1" Margin="12,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="EnabledButton" Click="EnabledMenu_Click" Style="{StaticResource Quiet}" IsEnabled="False"
+                                    AutomationProperties.Name="Job scheduling" ToolTip="Enable or disable scheduled starts">
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse Width="7" Height="7" Fill="{Binding Foreground, ElementName=EnabledText}" Margin="0,0,6,0" />
+                                    <TextBlock x:Name="EnabledText" Text="Loading" />
+                                    <Path Style="{StaticResource Icon}" Margin="6,0,0,0" Width="10" Height="6" Data="{StaticResource Chevron}" />
+                                </StackPanel>
+                            </Button>
+                            <Border Style="{StaticResource Divider}" Margin="6,0,12,0" />
+                            <Path x:Name="RunningSpinner" Style="{StaticResource ActivitySpinner}" Margin="0,0,7,0" />
+                            <TextBlock x:Name="RunningText" Text="Checking status" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="RunningTime" FontWeight="SemiBold" VerticalAlignment="Center" Margin="7,0,0,0"
+                                       Text="{Binding TimeText}" Foreground="{DynamicResource QuickManageBlueForegroundBrush}" />
+                        </StackPanel>
+                        <TextBlock x:Name="JobNameText" FontSize="20" Style="{StaticResource Heading}" />
+                    </Grid>
+                    <DockPanel Margin="0,4,0,0">
+                        <Path Style="{StaticResource Icon}" Height="13" Stroke="{DynamicResource QuickManageMutedBrush}" Data="M1,2 H15 V7 H1 Z M1,10 H15 V15 H1 Z M4,4 H5 M4,12 H5" />
+                        <TextBlock x:Name="ServerText" Style="{StaticResource Meta}" MaxWidth="265" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                        <Border Style="{StaticResource Divider}" />
+                        <Path Style="{StaticResource Icon}" Height="13" Stroke="{DynamicResource QuickManageMutedBrush}" Data="M5,4 A3,3 0 1 0 11,4 A3,3 0 1 0 5,4 M2,15 C2,8 14,8 14,15 Z" />
+                        <TextBlock x:Name="OwnerText" Style="{StaticResource Meta}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                    </DockPanel>
+                </StackPanel>
+            </DockPanel>
+
+            <Border Grid.Row="1" Padding="11,5,18,5" Background="{DynamicResource QuickManageSurfaceBrush}"
+                    BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,1">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.45*" /><ColumnDefinition Width="Auto" /><ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="LastRunButton" Click="LastRun_Click" Style="{StaticResource Quiet}" AutomationProperties.Name="Open last completed execution" HorizontalAlignment="Left" IsEnabled="False">
+                        <DockPanel>
+                            <TextBlock Text="Last run" Margin="0,0,10,0" />
+                            <Path x:Name="LastRunMark" Style="{StaticResource OutcomeMark}" Margin="0,0,6,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="LastRunSummaryText" Text="Loading" FontWeight="SemiBold" Margin="0,0,9,0" />
+                            <Path Style="{StaticResource Icon}" DockPanel.Dock="Right" Data="M2,1 L6,5 2,9" Width="7" Height="11" Margin="7,0,0,0" />
+                            <TextBlock x:Name="LastRunDetailText" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </Button>
+                    <Border Grid.Column="1" Style="{StaticResource Divider}" Height="20" Margin="5,0,14,0" />
+                    <DockPanel Grid.Column="2" Margin="0,0,10,0">
+                        <TextBlock Text="Next run" Style="{StaticResource Meta}" Margin="0,0,9,0" />
+                        <TextBlock x:Name="NextRunText" FontWeight="SemiBold" Text="Loading" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="RecentCaption" Style="{StaticResource Meta}" Margin="0,0,10,0" />
+                        <ItemsControl x:Name="RecentRuns" AutomationProperties.Name="Recent completed runs, oldest first">
+                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate><Button Style="{StaticResource RunMark}" Click="RecentRun_Click" /></DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+            </Border>
+            <TabControl x:Name="MainTabs" Grid.Row="2" Style="{StaticResource Navigation}" ItemContainerStyle="{StaticResource NavTab}">
+                <TabItem x:Name="StepsTab" AutomationProperties.Name="Steps">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Data="M1,2 H2 M1,8 H2 M1,14 H2 M6,2 H16 M6,8 H16 M6,14 H16" />
+                            <TextBlock Text="Steps" />
+                            <Border Background="{DynamicResource QuickManageSurfaceBrush}" CornerRadius="4" Padding="5,0" Margin="7,0,0,0">
+                                <TextBlock x:Name="StepsCountText" Style="{StaticResource Meta}" />
+                            </Border>
+                            <Ellipse x:Name="DirtyMarker" Fill="{DynamicResource QuickManageAmberForegroundBrush}" Margin="7,0,0,0"
+                                     Width="7" Height="7" Visibility="Collapsed" />
+                        </StackPanel>
+                    </TabItem.Header>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="286" MinWidth="230" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="515" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Background="{DynamicResource QuickManageSurfaceBrush}">
+                            <Border DockPanel.Dock="Top" Margin="15,14" BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="1"
+                                    Background="{DynamicResource AxialThemeInputBackgroundBrush}" CornerRadius="4" Padding="9,0,4,0">
+                                <DockPanel>
+                                    <Path Style="{StaticResource Icon}" Data="{StaticResource Search}" Stroke="{DynamicResource QuickManageMutedBrush}" />
+                                    <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xD7;" Click="ClearSearch_Click" ToolTip="Clear step filter" />
+                                    <Grid>
+                                        <TextBox x:Name="StepSearch" TextChanged="StepSearch_Changed" PreviewKeyDown="StepSearch_KeyDown"
+                                                 Height="31" VerticalContentAlignment="Center" BorderThickness="0" AutomationProperties.Name="Filter steps" />
+                                        <TextBlock Text="Filter steps" Margin="4,0" IsHitTestVisible="False">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Meta}">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=StepSearch}" Value=""><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </DockPanel>
+                            </Border>
+                            <ListBox x:Name="StepsList" SelectionChanged="Steps_SelectionChanged" Style="{StaticResource SideList}" AutomationProperties.Name="Job steps">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="14,10" ToolTip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}">
+                                            <Border Width="26" Height="26" Margin="0,0,12,0" VerticalAlignment="Center" BorderThickness="1"
+                                                    CornerRadius="4" BorderBrush="{DynamicResource QuickManageLineBrush}" Background="{DynamicResource AxialThemeBackgroundBrush}">
+                                                <TextBlock Text="{Binding Latest.StepId}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <Path DockPanel.Dock="Right" Data="{StaticResource Flag}" Width="13" Height="14" Stretch="Uniform"
+                                                  Margin="6,0,0,0" Fill="{DynamicResource QuickManageGreenForegroundBrush}" ToolTip="Starting step"
+                                                  Visibility="{Binding IsStartingStep, Converter={StaticResource ShowIf}}" />
+                                            <Ellipse DockPanel.Dock="Right" Width="8" Height="8" Margin="6,0,0,0" Fill="{DynamicResource QuickManageAmberForegroundBrush}"
+                                                     Visibility="{Binding IsDirty, Converter={StaticResource ShowIf}}" ToolTip="{Binding EditState}" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Latest.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Details}" Style="{StaticResource Meta}" Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding EditState}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource QuickManageRedForegroundBrush}"
+                                                           Visibility="{Binding HasWarning, Converter={StaticResource ShowIf}}" />
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </DockPanel>
+                        <GridSplitter Grid.Column="1" Style="{StaticResource SidebarSplitter}" />
+                        <Grid Grid.Column="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                <RowDefinition /><RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="18,13">
+                                <Button x:Name="StartStepButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="StartStep_Click" IsEnabled="False"
+                                        Foreground="{DynamicResource QuickManageBlueForegroundBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource Icon}" Data="M1,1 V15 M5,1 L16,8 5,15 Z" />
+                                        <TextBlock x:Name="StartStepText" Text="Start from step" />
+                                    </StackPanel>
+                                </Button>
+                                <StackPanel>
+                                    <TextBlock x:Name="StepNameText" Text="Select a job step" Style="{StaticResource Heading}" />
+                                    <TextBlock x:Name="StepContextText" Style="{StaticResource Meta}" Margin="0,4,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <Border x:Name="StepFlow" Grid.Row="1" Padding="18,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource QuickManageLineBrush}" Visibility="Collapsed">
+                                <WrapPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Check}" Fill="{DynamicResource QuickManageGreenForegroundBrush}" />
+                                        <TextBlock Text="On success  &#x2192;" Margin="6,0" Foreground="{DynamicResource QuickManageGreenForegroundBrush}" />
+                                        <TextBlock x:Name="SuccessText" />
+                                    </StackPanel>
+                                    <Border Style="{StaticResource Divider}" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Cross}" Fill="{DynamicResource QuickManageRedForegroundBrush}" />
+                                        <TextBlock Text="On failure  &#x2192;" Margin="6,0" Foreground="{DynamicResource QuickManageRedForegroundBrush}" />
+                                        <TextBlock x:Name="FailureText" />
+                                    </StackPanel>
+                                </WrapPanel>
+                            </Border>
+                            <Border Grid.Row="2" BorderThickness="0,1" BorderBrush="{DynamicResource QuickManageLineBrush}" Background="{DynamicResource QuickManageSurfaceBrush}" Padding="18,4,12,4">
+                                <DockPanel>
+                                    <Button x:Name="FormatButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="Format_Click" IsEnabled="False"
+                                            ToolTip="Format selected or entire SQL command (Ctrl+Shift+F). Changes remain a draft.">
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M1,2 H15 M6,6 H15 M6,10 H12 M1,14 H15 M1,6 L3,8 1,10" /><TextBlock Text="Format SQL" /></StackPanel>
+                                    </Button>
+                                    <Button x:Name="FindButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="Find_Click" IsEnabled="False" ToolTip="Find in this command (Ctrl+F)">
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource Search}" /><TextBlock Text="Find" /></StackPanel>
+                                    </Button>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Command" VerticalAlignment="Center" FontWeight="SemiBold" />
+                                        <Button x:Name="BackToRunButton" Style="{StaticResource Quiet}" Click="BackToRun_Click" Visibility="Collapsed"
+                                                Margin="10,0,0,0" Foreground="{DynamicResource QuickManageBlueForegroundBrush}" Content="&#x2190;  Back to run" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <avalonedit:TextEditor x:Name="CommandEditor" Grid.Row="3" Style="{StaticResource AxialSqlEditorStyle}"
+                                                   BorderThickness="0" Padding="10,12" IsReadOnly="True" ShowLineNumbers="True"
+                                                   PreviewMouseWheel="Editor_PreviewMouseWheel" AutomationProperties.Name="Job step command" />
+                            <TextBlock x:Name="EditorEmptyText" Grid.Row="3" Text="Loading job steps..." Margin="20" TextWrapping="Wrap"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Border x:Name="EditorFooter" Grid.Row="4" BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                                <DockPanel>
+                                    <StackPanel x:Name="EditorActions" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                        <Button x:Name="DiscardButton" Content="Discard" Style="{StaticResource Action}" Click="Discard_Click"
+                                                Margin="8,0" IsEnabled="{Binding IsDirty, FallbackValue=False}" />
+                                        <Button x:Name="SaveButton" Style="{StaticResource Primary}" Click="Save_Click" ToolTip="Save only this step's command (Ctrl+S)"
+                                                IsEnabled="{Binding CanSave, FallbackValue=False}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Path Style="{StaticResource Icon}" Data="M1,1 H12 L15,4 V15 H1 Z M4,1 V6 H11 V1 M4,15 V9 H12 V15" />
+                                                <TextBlock Text="Save step" /><TextBlock Text="Ctrl+S" Margin="10,1,0,0" FontSize="11" />
+                                            </StackPanel>
+                                        </Button>
+                                    </StackPanel>
+                                    <WrapPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding EditorStatus}" FontSize="12" TextWrapping="Wrap" MaxWidth="300" VerticalAlignment="Center">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource QuickManageGreenForegroundBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsDirty}" Value="True"><Setter Property="Foreground" Value="{DynamicResource QuickManageAmberForegroundBrush}" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding HasWarning}" Value="True"><Setter Property="Foreground" Value="{DynamicResource QuickManageRedForegroundBrush}" /></DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock x:Name="CaretText" Style="{StaticResource Meta}" Margin="12,0,0,0" ToolTip="Ctrl+F Find, Ctrl+S Save, Ctrl+wheel Zoom" />
+                                    </WrapPanel>
+                                </DockPanel>
+                            </Border>
+                        </Grid>
+                    </Grid>
+                </TabItem>
+
+                <TabItem x:Name="HistoryTab" AutomationProperties.Name="Execution history">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Data="M1,7 A7,7 0 1 1 2,12 M1,2 V7 H6 M8,4 V8 L11,10" />
+                            <TextBlock Text="Execution history" />
+                        </StackPanel>
+                    </TabItem.Header>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="288" MinWidth="258" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="510" />
+                        </Grid.ColumnDefinitions>
+                        <DockPanel Background="{DynamicResource QuickManageSurfaceBrush}">
+                            <DockPanel DockPanel.Dock="Top" Margin="16,13">
+                                <ComboBox x:Name="OutcomeFilter" DockPanel.Dock="Right" MinWidth="125" Height="30" SelectedIndex="0"
+                                          SelectionChanged="OutcomeFilter_Changed" AutomationProperties.Name="Filter completed runs by outcome">
+                                    <ComboBoxItem Content="All outcomes" />
+                                    <ComboBoxItem Content="Succeeded" Tag="1" />
+                                    <ComboBoxItem Content="Failed" Tag="0" />
+                                    <ComboBoxItem Content="Canceled" Tag="3" />
+                                </ComboBox>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Runs" Style="{StaticResource Heading}" FontSize="15" />
+                                    <TextBlock x:Name="HistoryStatusText" Style="{StaticResource Meta}" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </DockPanel>
+                            <Button x:Name="ActiveRunButton" DockPanel.Dock="Top" Visibility="Collapsed" Click="RecentRun_Click"
+                                    Content="{Binding}" ContentTemplate="{StaticResource RunRow}" AutomationProperties.Name="{Binding RunToolTip}">
+                                <Button.Style>
+                                    <Style TargetType="Button">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+                                        <Setter Property="BorderBrush" Value="Transparent" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,1">
+                                                        <Border BorderThickness="3,0,0,0" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" Padding="0,4">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource QuickManageHoverBrush}" /></Trigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource QuickManageSelectionBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                            <TextBlock x:Name="HistoryNoteText" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="14,8" FontSize="12"
+                                       Foreground="{DynamicResource QuickManageAmberForegroundBrush}" Visibility="Collapsed" />
+                            <Grid>
+                                <ListBox x:Name="HistoryList" Style="{StaticResource SideList}" ItemTemplate="{StaticResource RunRow}"
+                                         SelectionChanged="History_SelectionChanged" AutomationProperties.Name="Completed job executions">
+                                    <ListBox.GroupStyle>
+                                        <GroupStyle>
+                                            <GroupStyle.HeaderTemplate>
+                                                <DataTemplate>
+                                                    <TextBlock Style="{StaticResource Meta}" Text="{Binding Name}" FontWeight="SemiBold" Margin="17,10,0,5" />
+                                                </DataTemplate>
+                                            </GroupStyle.HeaderTemplate>
+                                        </GroupStyle>
+                                    </ListBox.GroupStyle>
+                                </ListBox>
+                                <TextBlock x:Name="HistoryEmptyText" Style="{StaticResource Meta}" TextWrapping="Wrap" Margin="16"
+                                           Text="Loading execution history..." VerticalAlignment="Top" IsHitTestVisible="False" />
+                            </Grid>
+                        </DockPanel>
+                        <GridSplitter Grid.Column="1" Style="{StaticResource SidebarSplitter}" />
+
+                        <Grid Grid.Column="2" Margin="18,12,18,10">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition />
+                            </Grid.RowDefinitions>
+                            <DockPanel Margin="0,0,0,12">
+                                <Button x:Name="OpenStepButton" DockPanel.Dock="Right" Click="OpenStep_Click" VerticalAlignment="Center"
+                                        Style="{StaticResource Action}" Foreground="{DynamicResource QuickManageBlueForegroundBrush}" Visibility="Collapsed" Margin="8,0,0,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Path Style="{StaticResource Icon}" Data="{StaticResource Code}" />
+                                        <TextBlock x:Name="OpenStepText" Text="Open step" />
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="HistoryDetailsRetryButton" Click="HistoryDetailsRetry_Click" DockPanel.Dock="Right" Visibility="Collapsed"
+                                        Style="{StaticResource Action}" VerticalAlignment="Center" Content="Retry details" />
+                                <StackPanel>
+                                    <DockPanel>
+                                        <StackPanel x:Name="RunSymbol" Orientation="Horizontal" Margin="0,0,9,0" Visibility="Collapsed">
+                                            <Path Style="{StaticResource OutcomeMark}" Width="18" Height="18" />
+                                            <Path Style="{StaticResource ActivitySpinner}" Tag="{Binding IsAnimating}" />
+                                        </StackPanel>
+                                        <TextBlock x:Name="HistoryTitleText" Style="{StaticResource Heading}" Text="Select an execution" />
+                                    </DockPanel>
+                                    <TextBlock x:Name="HistoryDetailText" Style="{StaticResource Meta}" Margin="0,3,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock x:Name="HistorySelectionNoteText" Grid.Row="1" TextWrapping="Wrap" Visibility="Collapsed"
+                                       Margin="0,0,0,8" MaxHeight="55" TextTrimming="CharacterEllipsis"
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource QuickManageAmberForegroundBrush}" />
+                            <DataGrid x:Name="HistoryEntriesGrid" Grid.Row="2" Style="{StaticResource DetailTable}" MaxHeight="200"
+                                      SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="HistoryEntry_SelectionChanged"
+                                      Visibility="Collapsed" CanUserSortColumns="False" ColumnHeaderHeight="32" RowHeight="37" CanUserResizeRows="False"
+                                      HorizontalGridLinesBrush="{DynamicResource QuickManageLineBrush}" BorderBrush="{DynamicResource QuickManageLineBrush}"
+                                      AutomationProperties.Name="Steps and attempts for the selected execution">
+                                <DataGrid.Resources>
+                                    <Style TargetType="DataGridRow">
+                                        <Setter Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource QuickManageHoverBrush}" /></Trigger>
+                                            <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource QuickManageSelectionBrush}" /></Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                    <Style TargetType="DataGridCell">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+                                        <Setter Property="ToolTip" Value="{Binding EntryLabel}" />
+                                    </Style>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource AxialThemedDataGridColumnHeaderStyle}">
+                                        <Setter Property="Background" Value="{DynamicResource QuickManageSurfaceBrush}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource QuickManageMutedBrush}" />
+                                        <Setter Property="Padding" Value="9,4" />
+                                        <Setter Property="FontSize" Value="12" />
+                                        <Setter Property="BorderThickness" Value="0" />
+                                    </Style>
+                                </DataGrid.Resources>
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="Step" Width="2*" MinWidth="120">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Border BorderThickness="3,0,0,0" Padding="6,0">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                                    <Setter Property="BorderBrush" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                                                                    <Setter Property="TextElement.FontWeight" Value="SemiBold" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding StepLabel}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                </Border>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Outcome" Width="1.2*" MinWidth="100">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Outcome}" Focusable="False" Margin="8,0,0,0" VerticalContentAlignment="Center" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Header="Started" Binding="{Binding StartText}" Width="*" MinWidth="74" ElementStyle="{StaticResource DetailValue}" />
+                                    <DataGridTemplateColumn Header="Duration" Width="1.45*" MinWidth="117">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <DockPanel Margin="8,0,10,0">
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding TimeText}" VerticalAlignment="Center" Margin="9,0,0,0" />
+                                                    <ProgressBar Height="6" Maximum="1" Value="{Binding DurationShare, Mode=OneWay}" VerticalAlignment="Center"
+                                                                 ToolTip="Share of total run duration" AutomationProperties.Name="Fraction of run duration">
+                                                        <ProgressBar.Style>
+                                                            <Style TargetType="ProgressBar">
+                                                                <Setter Property="Foreground" Value="{DynamicResource QuickManageDurationBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter Property="Foreground" Value="{DynamicResource QuickManageRedForegroundBrush}" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Item.RunStatus}" Value="2"><Setter Property="Foreground" Value="{DynamicResource QuickManageAmberForegroundBrush}" /></DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </ProgressBar.Style>
+                                                        <ProgressBar.Template>
+                                                            <ControlTemplate TargetType="ProgressBar">
+                                                                <Grid x:Name="PART_Track">
+                                                                    <Border CornerRadius="2" Background="{DynamicResource QuickManageLineBrush}" />
+                                                                    <Border x:Name="PART_Indicator" CornerRadius="2" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" />
+                                                                </Grid>
+                                                            </ControlTemplate>
+                                                        </ProgressBar.Template>
+                                                    </ProgressBar>
+                                                </DockPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <Border Grid.Row="3" x:Name="MessageTabs" Visibility="Collapsed" Margin="0,9,0,0" BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,0,0,1">
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="CopyMessage_Click" VerticalAlignment="Center" ToolTip="Copy the message and SQL error details">
+                                        <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource Copy}" /><TextBlock Text="Copy" /></StackPanel>
+                                    </Button>
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton x:Name="StepOutputTab" Style="{StaticResource MessageTab}" Content="Step output" Click="MessageTab_Click" />
+                                        <RadioButton x:Name="JobOutcomeTab" Style="{StaticResource MessageTab}" Content="Job outcome" Click="MessageTab_Click" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                            <Border Grid.Row="4" Margin="0,9,0,0" Padding="7,3" HorizontalAlignment="Left" CornerRadius="3"
+                                    Background="{DynamicResource QuickManageSurfaceBrush}" Visibility="{Binding Visibility, ElementName=HistoryContextText}">
+                                <TextBlock x:Name="HistoryContextText" FontWeight="SemiBold" FontSize="12" Visibility="Collapsed" />
+                            </Border>
+                            <TextBox x:Name="HistoryMessageText" Grid.Row="5" IsReadOnly="True" TextWrapping="Wrap" Padding="0,9" BorderThickness="0"
+                                     Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
+                                     FontFamily="Consolas" FontSize="14" Text="Select a run to load its steps and messages."
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Execution message" />
+                        </Grid>
+                    </Grid>
+                </TabItem>
+
+                <TabItem AutomationProperties.Name="Job details">
+                    <TabItem.Header>
+                        <StackPanel Orientation="Horizontal">
+                            <Path Style="{StaticResource Icon}" Data="M2,1 H10 L15,6 V16 H2 Z M10,1 V6 H15 M5,9 H12 M5,12 H10" />
+                            <TextBlock Text="Job details" />
+                        </StackPanel>
+                    </TabItem.Header>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="18,16">
+                        <StackPanel>
+                            <TextBlock Text="Job properties" Style="{StaticResource Heading}" Margin="0,0,0,12" />
+                            <Border BorderThickness="1" BorderBrush="{DynamicResource QuickManageLineBrush}" CornerRadius="4">
+                                <Grid>
+                                    <Grid.Resources>
+                                        <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Meta}">
+                                            <Setter Property="Margin" Value="14,10" />
+                                        </Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource DetailValue}">
+                                            <Setter Property="Margin" Value="8,10" />
+                                        </Style>
+                                    </Grid.Resources>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" /><ColumnDefinition /><ColumnDefinition Width="Auto" /><ColumnDefinition />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <Border Grid.Row="1" Grid.ColumnSpan="4" Background="{DynamicResource QuickManageSurfaceBrush}" />
+                                    <Border Grid.Row="3" Grid.ColumnSpan="4" Background="{DynamicResource QuickManageSurfaceBrush}" />
+                                    <TextBlock Text="Description" Style="{StaticResource Field}" /><TextBlock x:Name="DescriptionText" Grid.Column="1" Grid.ColumnSpan="3" />
+                                    <TextBlock Grid.Row="1" Text="Owner" Style="{StaticResource Field}" /><TextBlock Grid.Row="1" Grid.Column="1" x:Name="DetailsOwner" />
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="Category" Style="{StaticResource Field}" /><TextBlock Grid.Row="1" Grid.Column="3" x:Name="CategoryText" />
+                                    <TextBlock Grid.Row="2" Text="Created" Style="{StaticResource Field}" /><TextBlock Grid.Row="2" Grid.Column="1" x:Name="CreatedText" />
+                                    <TextBlock Grid.Row="2" Grid.Column="2" Text="Modified" Style="{StaticResource Field}" /><TextBlock Grid.Row="2" Grid.Column="3" x:Name="ModifiedText" />
+                                    <TextBlock Grid.Row="3" Text="Starting step" Style="{StaticResource Field}" /><TextBlock Grid.Row="3" Grid.Column="1" x:Name="InitialStepText" />
+                                    <TextBlock Grid.Row="3" Grid.Column="2" Text="Server" Style="{StaticResource Field}" /><TextBlock Grid.Row="3" Grid.Column="3" x:Name="DetailsServer" />
+                                    <TextBlock Grid.Row="4" Text="Job ID" Style="{StaticResource Field}" />
+                                    <StackPanel Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="3" Orientation="Horizontal">
+                                        <TextBlock x:Name="JobIdText" FontFamily="Consolas" />
+                                        <Button Style="{StaticResource Quiet}" Click="CopyId_Click" ToolTip="Copy job ID" AutomationProperties.Name="Copy job ID">
+                                            <Path Style="{StaticResource Icon}" Data="{StaticResource Copy}" Margin="0" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <WrapPanel Margin="0,22,0,10">
+                                <TextBlock Text="Schedules" Style="{StaticResource Heading}" Margin="0,0,12,0" />
+                                <TextBlock x:Name="ScheduleStatusText" Style="{StaticResource Meta}" Text="Loading schedules..." TextWrapping="Wrap" />
+                            </WrapPanel>
+                            <DataGrid x:Name="SchedulesGrid" Style="{StaticResource DetailTable}" BorderBrush="{DynamicResource QuickManageLineBrush}"
+                                      MaxHeight="360" MinHeight="65" MinRowHeight="36" ColumnHeaderHeight="32" AutomationProperties.Name="Job schedules">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Schedule" Binding="{Binding Name}" Width="190" ElementStyle="{StaticResource DetailValue}" />
+                                    <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="85" ElementStyle="{StaticResource DetailValue}" />
+                                    <DataGridTextColumn Header="Frequency" Binding="{Binding Description}" Width="*" ElementStyle="{StaticResource DetailValue}" />
+                                    <DataGridTextColumn Header="Next run" Binding="{Binding NextRun}" Width="170" ElementStyle="{StaticResource DetailValue}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock x:Name="ScheduleNoteText" Margin="0,9,0,0" Style="{StaticResource Meta}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </TabItem>
+            </TabControl>
+            <TextBlock x:Name="RefreshText" Grid.Row="2" HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource Meta}"
+                       Margin="0,13,18,0" Text="Loading job information..." />
+        </Grid>
+    </ScrollViewer>
+</UserControl>
