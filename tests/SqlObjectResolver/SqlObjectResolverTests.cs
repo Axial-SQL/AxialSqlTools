@@ -3,9 +3,9 @@ using Microsoft.Data.SqlClient;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
 using System.Linq;
 using System.Threading;
-using System.Threading.Tasks;
 
 internal static class SqlObjectResolverTests
 {
@@ -20,9 +20,12 @@ internal static class SqlObjectResolverTests
             Run("Azure missing object reports not found without master", AzureMissing);
             Run("Database-scoped and unknown engines do not query master", DatabaseScopedEngines);
             Run("Explicit database is selected before opening", ExplicitDatabase);
+            Run("Explicit SQL Server catalog excludes same-name master matches", ExplicitOnly);
+            Run("Explicit missing Managed Instance object cannot resolve to master", ExplicitMissing);
             Run("SQL Server keeps current and master matches", SqlServerAmbiguity);
             Run("SQL Server finds master-only objects", MasterOnly);
             Run("Managed Instance retains master fallback", ManagedInstance);
+            Run("Explicit master performs one lookup", ExplicitMaster);
             Run("Already connected to master performs one lookup", CurrentMaster);
             Run("Object and schema values remain parameterized", Parameters);
             Run("Unqualified schema remains SQL NULL", UnqualifiedSchema);
@@ -30,6 +33,15 @@ internal static class SqlObjectResolverTests
             Run("Cancellation during metadata read propagates", ReadCancelled);
             Run("Cancellation during master open propagates", MasterCancelled);
             Run("Metadata errors propagate unchanged", MetadataFailure);
+            Run("Failed edition probe retains current matches", () => OptionalFailure(3, "edition:App"));
+            Run("Denied SQL Server master login retains current matches", () => OptionalFailure(3, "open:master"));
+            Run("Denied Managed Instance master query retains current matches", () => OptionalFailure(8, "query:master"));
+            Run("Interrupted master read returns no partial master matches", () => OptionalFailure(8, "read:master"));
+            Run("Unavailable master connection retains current matches", UnavailableMaster);
+            Run("Timeout preserves every current candidate", MasterTimeout);
+            Run("Master failure without a current match propagates", RequiredMasterFailure);
+            Run("Unexpected fallback errors propagate", UnexpectedFailure);
+            Run("Cancellation takes precedence over an optional provider failure", CancelledProviderFailure);
             Console.WriteLine("Passed " + passed + " object resolver tests.");
             return 0;
         }
@@ -96,6 +108,28 @@ internal static class SqlObjectResolverTests
         Equal("[Sales]];Archive DB].[dbo].[Orders]", SqlObjectName.LastText);
     }
 
+    private static void ExplicitOnly()
+    {
+        FakeSql.EngineEdition = 3;
+        FakeSql.Add("App");
+        FakeSql.Add("master");
+        SqlObjectName.Next = new SqlObjectName("App", "dbo", "Orders");
+        Equal("App", Find("[App].[dbo].[Orders]").Single().DatabaseName);
+        Equal(0, FakeSql.ScalarCalls);
+        Equal(1, FakeSql.Connections.Count);
+    }
+
+    private static void ExplicitMissing()
+    {
+        FakeSql.EngineEdition = 8;
+        FakeSql.Add("master");
+        SqlObjectName.Next = new SqlObjectName("Sales", null, "Orders");
+        var error = Throws<InvalidOperationException>(() => Find("Sales..Orders"));
+        Assert(error.Message.Contains("not found") && error.Message.Contains("Sales..Orders"), "Expected exact catalog miss");
+        Equal("Sales", FakeSql.Connections.Single().OpenedDatabase);
+        Equal(0, FakeSql.ScalarCalls);
+    }
+
     private static void SqlServerAmbiguity()
     {
         FakeSql.EngineEdition = 3;
@@ -122,6 +156,18 @@ internal static class SqlObjectResolverTests
     }
 
     private static void CurrentMaster()
+    {
+        FakeSql.EngineEdition = 8;
+        FakeSql.Add("master");
+        var result = SqlObjectResolver.FindObjectsAsync(Connection.Replace("Catalog=App", "Catalog=master"),
+            "dbo.Orders", CancellationToken.None).GetAwaiter().GetResult();
+        Equal("master", result.Single().DatabaseName);
+        Equal(1, FakeSql.MetadataCalls.Count);
+        Equal(1, FakeSql.Connections.Count);
+        Equal(0, FakeSql.ScalarCalls);
+    }
+
+    private static void ExplicitMaster()
     {
         FakeSql.EngineEdition = 3;
         FakeSql.Add("master");
@@ -185,6 +231,7 @@ internal static class SqlObjectResolverTests
         using (var cancel = new CancellationTokenSource())
         {
             FakeSql.EngineEdition = 3;
+            FakeSql.Add("App");
             FakeSql.BeforeOperation = stage => { if (stage == "open:master") cancel.Cancel(); };
             Throws<OperationCanceledException>(() => Find(token: cancel.Token));
             Equal(2, FakeSql.Connections.Count);
@@ -198,6 +245,82 @@ internal static class SqlObjectResolverTests
         var actual = Throws<InvalidOperationException>(() => Find());
         Assert(ReferenceEquals(expected, actual), "Do not mask metadata errors");
         Equal(1, FakeSql.Connections.Count);
+    }
+
+    // SqlClient reports SQL login and permission failures through DbException.
+    private sealed class ProviderFailure : DbException { }
+
+    private static void OptionalFailure(int edition, string failureStage)
+    {
+        FakeSql.EngineEdition = edition;
+        FakeSql.Add("App");
+        FakeSql.Add("master");
+        int reads = 0;
+        bool failed = false;
+        FakeSql.BeforeOperation = stage =>
+        {
+            if (stage != failureStage) return;
+            if (stage == "read:master" && ++reads == 1) return;
+            failed = true;
+            throw new ProviderFailure();
+        };
+        Equal("App", Find().Single().DatabaseName);
+        Assert(failed, "Did not exercise " + failureStage);
+    }
+
+    private static void UnavailableMaster()
+    {
+        FakeSql.EngineEdition = 8;
+        FakeSql.Add("App");
+        FakeSql.BeforeOperation = stage =>
+        {
+            if (stage == "open:master") throw new InvalidOperationException("Second connection unavailable");
+        };
+        Equal("App", Find().Single().DatabaseName);
+        Equal(2, FakeSql.Connections.Count);
+    }
+
+    private static void MasterTimeout()
+    {
+        FakeSql.EngineEdition = 3;
+        FakeSql.Add("App", "dbo");
+        FakeSql.Add("App", "sales");
+        SqlObjectName.Next = new SqlObjectName(null, null, "Orders");
+        FakeSql.BeforeOperation = stage => { if (stage == "query:master") throw new TimeoutException(); };
+        Equal("dbo,sales", string.Join(",", Find("Orders").Select(m => m.SchemaName)));
+        Equal(2, FakeSql.MetadataCalls.Count);
+    }
+
+    private static void RequiredMasterFailure()
+    {
+        FakeSql.EngineEdition = 3;
+        var expected = new ProviderFailure();
+        FakeSql.BeforeOperation = stage => { if (stage == "open:master") throw expected; };
+        Assert(ReferenceEquals(expected, Throws<ProviderFailure>(() => Find())), "Missing results must not mask master errors");
+    }
+
+    private static void UnexpectedFailure()
+    {
+        FakeSql.EngineEdition = 8;
+        FakeSql.Add("App");
+        FakeSql.BeforeOperation = stage => { if (stage == "read:master") throw new InvalidCastException(); };
+        Throws<InvalidCastException>(() => Find());
+    }
+
+    private static void CancelledProviderFailure()
+    {
+        using (var cancel = new CancellationTokenSource())
+        {
+            FakeSql.EngineEdition = 3;
+            FakeSql.Add("App");
+            FakeSql.BeforeOperation = stage =>
+            {
+                if (stage != "query:master") return;
+                cancel.Cancel();
+                throw new ProviderFailure();
+            };
+            Throws<OperationCanceledException>(() => Find(token: cancel.Token));
+        }
     }
 
     private static T Throws<T>(Action action) where T : Exception

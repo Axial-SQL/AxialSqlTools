@@ -4,6 +4,7 @@ using Microsoft.VisualStudio.Shell.Interop;
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Interop;
@@ -27,17 +28,29 @@ namespace AxialSqlTools
             {
                 await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
                 var matches = await QueryObjectsAsync(connection, name, cancellationToken).ConfigureAwait(false);
-                if (!string.Equals(connection.Database, "master", StringComparison.OrdinalIgnoreCase)
-                    && await SupportsMasterLookupAsync(connection, cancellationToken).ConfigureAwait(false))
+
+                // A three-part name is authoritative, even if that database has no match.
+                try
                 {
-                    // Preserve the original credentials. Connection.ConnectionString can
-                    // omit the password after Open when Persist Security Info is false.
-                    builder.InitialCatalog = "master";
-                    using (var master = new SqlConnection(builder.ConnectionString))
+                    if (name.DatabaseName == null
+                        && !string.Equals(connection.Database, "master", StringComparison.OrdinalIgnoreCase)
+                        && await SupportsMasterLookupAsync(connection, cancellationToken).ConfigureAwait(false))
                     {
-                        await master.OpenAsync(cancellationToken).ConfigureAwait(false);
-                        matches.AddRange(await QueryObjectsAsync(master, name, cancellationToken).ConfigureAwait(false));
+                        // The open connection can redact its password. Reuse the original settings.
+                        builder.InitialCatalog = "master";
+                        using (var master = new SqlConnection(builder.ConnectionString))
+                        {
+                            await master.OpenAsync(cancellationToken).ConfigureAwait(false);
+                            matches.AddRange(await QueryObjectsAsync(master, name, cancellationToken).ConfigureAwait(false));
+                        }
                     }
+                }
+                catch (Exception ex) when (ex is DbException || ex is InvalidOperationException || ex is TimeoutException)
+                {
+                    // A failed optional lookup must not erase a usable result. Without
+                    // a local match the search is incomplete, so report the actual error.
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (matches.Count == 0) throw;
                 }
 
                 if (matches.Count == 0)
