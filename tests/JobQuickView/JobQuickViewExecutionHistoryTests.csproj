@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../AxialSqlTools/JobQuickView/JobQuickViewModels.cs" Link="JobQuickViewModels.cs" />
     <Compile Include="../../AxialSqlTools/JobQuickView/JobQuickViewExecutionHistory.cs" Link="JobQuickViewExecutionHistory.cs" />
+    <Compile Include="../../AxialSqlTools/JobQuickView/JobQuickViewPresentation.cs" Link="JobQuickViewPresentation.cs" />
     <Compile Include="JobQuickViewExecutionHistoryTests.cs" />
   </ItemGroup>
 </Project>

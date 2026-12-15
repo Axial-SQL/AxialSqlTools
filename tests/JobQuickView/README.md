@@ -1,15 +1,35 @@
-# Quick Manage execution history checks
+# Quick Manage checks
 
-Run with the .NET 10 SDK:
+Run the dependency-free regression suite with the .NET 10 SDK.
 
 ```sh
 dotnet run --project tests/JobQuickView/JobQuickViewExecutionHistoryTests.csproj
 ```
 
-These dependency-free checks exercise the production execution-list model: live
-rows, stable selection, completion transitions, history lag, failed status reads,
-Agent session changes, server aliases and elapsed-time updates. The production
-files are compiled using C# 7.3 to match the extension's language compatibility.
+The suite compiles the production history and presentation models using C# 7.3.
+It covers live rows, selection stability, completion lag, Agent sessions, server
+aliases, stale samples, the recent-run strip, failure and retry selection, step
+matching, duration bars, timestamps and SQL error metadata.
 
-The tests do not connect to SQL Server or render WPF. Live SQL Agent behavior and
-SSMS layout still require Windows integration testing.
+## Windows and SSMS smoke checks
+
+Use a disposable SQL Agent job with several steps and a test failure. The
+automated tests do not operate SQL Server or render WPF.
+
+1. Open Quick Manage from Object Explorer. Check the server, owner, enablement,
+   starting flag and next scheduled time. Verify that no step history is fetched
+   before selecting an execution.
+2. Select a failed run using the recent-run strip. Check the failed attempt,
+   duration bar, message and copy action. Switch between Step output and Job
+   outcome. Select an earlier retry and press F5 to verify it stays selected.
+3. Use Open step, edit two commands, search by database and clear the filter.
+   Refresh, then use Back to run. Check that both drafts survive and that Save
+   step writes only the selected command. Verify that a renamed step cannot be
+   opened by its former number after refresh.
+4. Start a saved step using the split button and confirm the warning for drafts.
+   Verify that the configured starting step stays unchanged. Filter history to
+   failed runs and check that the active row stays pinned. Select it and let
+   the job finish. Verify that the final entry replaces the live selection.
+5. Check Stop and Disable confirmations, a job with no retained history, and a
+   lost connection. The elapsed timer must freeze when status is unknown. Test
+   light, dark and high-contrast themes in wide and split document groups.

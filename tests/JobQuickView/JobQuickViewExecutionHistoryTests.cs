@@ -47,6 +47,19 @@ internal static class JobQuickViewExecutionHistoryTests
             Run("Completing never hides an unrelated retained summary", CompletingOtherSummary);
             Run("A rapid restart cannot reuse the preceding active row", RapidRestart);
             Run("A different server does not make same-server completion ambiguous", MultiServerHistory);
+            Run("Last 24 summaries run oldest to newest and exclude live rows", RecentTimeline);
+            Run("An empty timeline has no placeholder rows", EmptyTimeline);
+            Run("A newer job outcome never links to an older execution", PendingSummary);
+            Run("Failed runs select the last failure and retain the exact retry on refresh", FailedAttempt);
+            Run("A failure with missing step data falls back to the job outcome", FailureWithoutStep);
+            Run("A recovered failure does not label a successful attempt as failed", RecoveredStep);
+            Run("History navigation requires both the current step number and name", OpenStepMatch);
+            Run("Step search matches numbers, name, database and subsystem", FilterStep);
+            Run("Duration bars are bounded and handle zero and unknown durations", DurationBars);
+            Run("SQL message metadata uses only recorded fields", ErrorDetails);
+            Run("Today is relative to the SQL Server date", ServerClock);
+            Run("Run timing handles midnight and unknown end times", RunTimeRange);
+            Run("Live timing, stale state and selection update their bindings", LiveDisplay);
             Console.WriteLine("Passed " + passed + " Quick Manage execution history tests.");
             return 0;
         }
@@ -478,6 +491,173 @@ internal static class JobQuickViewExecutionHistoryTests
         var selected = history.Apply(Sample(false, Finished(102, @"SQL02\INSTANCE"), Finished(), Completed()), history.ActiveRun, Server);
         Equal(101, selected.Item.InstanceId);
     }
+
+    private static void RecentTimeline()
+    {
+        var history = new JobQuickViewExecutionHistory();
+        var rows = Enumerable.Range(1, 48).Select(i => Completed(i)).Reverse().ToArray();
+        history.Apply(Sample(true, rows), null, Server);
+        var recent = JobQuickViewPresentation.RecentRuns(history.Rows);
+        Equal(24, recent.Length);
+        True(recent.Select(r => r.Item.InstanceId).SequenceEqual(Enumerable.Range(25, 24)));
+        True(recent.All(r => !r.IsActive));
+        history.Apply(Sample(false, rows), null, Server);
+        True(recent.SequenceEqual(JobQuickViewPresentation.RecentRuns(history.Rows)));
+    }
+
+    private static void EmptyTimeline()
+    {
+        var history = new JobQuickViewExecutionHistory();
+        history.Apply(Sample(true), null, Server);
+        Equal(0, JobQuickViewPresentation.RecentRuns(history.Rows).Length);
+        history.Apply(Sample(false, Completed()), null, Server);
+        Equal(1, JobQuickViewPresentation.RecentRuns(history.Rows).Length);
+    }
+
+    private static void PendingSummary()
+    {
+        var sample = Sample(false, Completed());
+        sample.LastRunStarted = Start;
+        True(JobQuickViewPresentation.HasPendingSummary(sample));
+        sample.History = new[] { Finished(), Completed() };
+        True(!JobQuickViewPresentation.HasPendingSummary(sample));
+        sample.History = Array.Empty<JobQuickViewHistoryRun>();
+        True(JobQuickViewPresentation.HasPendingSummary(sample));
+        sample.LastRunStarted = null;
+        True(!JobQuickViewPresentation.HasPendingSummary(sample));
+    }
+
+    private static void FailedAttempt()
+    {
+        var run = Completed();
+        run.RunStatus = 0;
+        run.Outcome = "Failed";
+        var first = new JobQuickViewHistoryItem { StepId = 2, InstanceId = 60, RunStatus = 2 };
+        var second = new JobQuickViewHistoryItem { StepId = 2, InstanceId = 62, RunStatus = 0 };
+        var last = new JobQuickViewHistoryItem { StepId = 4, InstanceId = 66, RunStatus = 0 };
+        run.Steps = new[] { first, second, last };
+        Same(last, JobQuickViewPresentation.SelectAttempt(run, null));
+        Same(first, JobQuickViewPresentation.SelectAttempt(run, 60));
+        Same(second, JobQuickViewPresentation.SelectAttempt(run, 62));
+        Same(last, JobQuickViewPresentation.SelectAttempt(run, 59));
+        Equal("Failed at step 4", JobQuickViewPresentation.RunTitle(run));
+    }
+
+    private static void FailureWithoutStep()
+    {
+        var run = Completed();
+        run.RunStatus = 0;
+        run.Outcome = "Failed";
+        run.Steps = new[] { new JobQuickViewHistoryItem { RunStatus = 1, StepId = 1 } };
+        True(JobQuickViewPresentation.SelectAttempt(run, null) == null);
+        Equal("Job failed", JobQuickViewPresentation.RunTitle(run));
+        run.Steps = Array.Empty<JobQuickViewHistoryItem>();
+        True(JobQuickViewPresentation.SelectAttempt(run, null) == null);
+    }
+
+    private static void RecoveredStep()
+    {
+        var run = Completed();
+        var failed = new JobQuickViewHistoryItem { StepId = 2, InstanceId = 91, RunStatus = 0 };
+        var passed = new JobQuickViewHistoryItem { StepId = 2, InstanceId = 92, RunStatus = 1 };
+        run.Steps = new[] { failed, passed };
+        Same(passed, JobQuickViewPresentation.SelectAttempt(run, null));
+        Equal("Job succeeded", JobQuickViewPresentation.RunTitle(run));
+        run.RunStatus = 0;
+        run.Outcome = "Failed";
+        Equal("Job failed", JobQuickViewPresentation.RunTitle(run));
+    }
+
+    private static void OpenStepMatch()
+    {
+        var row = new JobQuickViewHistoryItem { StepName = "Load orders", StepId = 4 };
+        var current = new JobQuickViewStep { Name = "Load orders", StepId = 4 };
+        var steps = new[] { new JobQuickViewStep { Name = "Load orders", StepId = 3 }, current };
+        Same(current, JobQuickViewPresentation.FindDefinition(steps, row));
+        current.Name = "Post results";
+        True(JobQuickViewPresentation.FindDefinition(steps, row) == null);
+        True(JobQuickViewPresentation.FindDefinition(steps, null) == null);
+        row.StepId = 0;
+        True(JobQuickViewPresentation.FindDefinition(steps, row) == null);
+    }
+
+    private static void FilterStep()
+    {
+        var step = new JobQuickViewStep { StepId = 12, Name = "Load orders", DatabaseName = "SalesDW", Subsystem = "TSQL" };
+        foreach (var search in new[] { "salesdw", "T-SQL", " Tsql ", "  ", "ordeRS", "12" })
+            True(JobQuickViewPresentation.MatchesStep(step, search));
+        step.DatabaseName = null;
+        step.Subsystem = "PowerShell";
+        True(!JobQuickViewPresentation.MatchesStep(step, "t-sql"));
+        True(JobQuickViewPresentation.MatchesStep(step, "shell"));
+    }
+
+    private static void DurationBars()
+    {
+        var total = TimeSpan.FromSeconds(4);
+        Equal(0.25, JobQuickViewPresentation.DurationShare(TimeSpan.FromSeconds(1), total));
+        Equal(0d, JobQuickViewPresentation.DurationShare(null, total));
+        Equal(0d, JobQuickViewPresentation.DurationShare(total, TimeSpan.Zero));
+        Equal(0d, JobQuickViewPresentation.DurationShare(total, null));
+        Equal(0d, JobQuickViewPresentation.DurationShare(-total, total));
+        Equal(1d, JobQuickViewPresentation.DurationShare(TimeSpan.FromMinutes(10), total));
+        Equal("103:04:03", JobQuickViewPresentation.Duration(new TimeSpan(103, 4, 3)));
+    }
+
+    private static void ErrorDetails()
+    {
+        var item = new JobQuickViewHistoryItem { SqlMessageId = 1205, SqlSeverity = 13, Message = "Transaction failed [SQLSTATE 40001]" };
+        Equal("Error 1205    |    Severity 13    |    SQLSTATE 40001", JobQuickViewPresentation.MessageDetails(item));
+        item.SqlMessageId = 0;
+        item.SqlSeverity = 0;
+        item.Message = "Process exited with code 1.";
+        Equal(string.Empty, JobQuickViewPresentation.MessageDetails(item));
+        item.Message = null;
+        Equal(string.Empty, JobQuickViewPresentation.MessageDetails(item));
+    }
+
+    private static void ServerClock()
+    {
+        var today = new DateTime(2026, 1, 3, 23, 59, 59);
+        True(JobQuickViewPresentation.ServerTime(today, today, "").StartsWith("Today, "));
+        True(!JobQuickViewPresentation.ServerTime(today, today.AddSeconds(1), "").Contains("Today"));
+        True(!JobQuickViewPresentation.ServerTime(today, null, "").Contains("Today"));
+        Equal("No schedule", JobQuickViewPresentation.ServerTime(null, today, "No schedule"));
+    }
+
+    private static void RunTimeRange()
+    {
+        var item = Completed(100, new DateTime(2026, 1, 31, 23, 59, 55));
+        string range = JobQuickViewPresentation.RunTimeRange(item);
+        True(range.StartsWith("23:59:55 - ") && range.Contains("2026") && range.EndsWith("00:00:05"));
+        item.StartedAt = new DateTime(2026, 2, 1, 9, 1, 5);
+        Equal("09:01:05 - 09:01:15", JobQuickViewPresentation.RunTimeRange(item));
+        item.Duration = null;
+        Equal("09:01:05", JobQuickViewPresentation.RunTimeRange(item));
+        item.Duration = TimeSpan.MaxValue;
+        Equal("09:01:05", JobQuickViewPresentation.RunTimeRange(item));
+    }
+
+    private static void LiveDisplay()
+    {
+        var history = StartHistory();
+        var row = history.ActiveRun;
+        var changed = new List<string>();
+        row.PropertyChanged += (sender, args) => changed.Add(args.PropertyName);
+        row.UpdateElapsed(TimeSpan.FromSeconds(8));
+        Equal("00:00:20", row.TimeText);
+        True(changed.Contains("TimeText") && changed.Contains("RunToolTip"));
+        row.IsSelected = true;
+        True(changed.Contains("IsSelected"));
+        history.MarkActivityStale();
+        Equal("Unconfirmed", row.OutcomeText);
+        row.UpdateElapsed(TimeSpan.FromSeconds(11));
+        Equal("00:00:20", row.TimeText);
+        Same(row, history.Apply(Sample(true, Completed()), row, Server));
+        Equal("Running", row.OutcomeText);
+        True(row.IsSelected);
+    }
+
 
     private static void True(bool condition)
     {

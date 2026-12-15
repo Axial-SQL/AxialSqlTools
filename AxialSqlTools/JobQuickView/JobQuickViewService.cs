@@ -378,6 +378,7 @@ SELECT GETDATE() AS server_now,
             snapshot.ActivityStartedAt = null;
             snapshot.ActivityStoppedAt = null;
             snapshot.ExecutionServer = null;
+            snapshot.ServerNow = null;
             using (var command = Query(connection, sql, snapshot.JobId))
             using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
             {
@@ -401,6 +402,7 @@ SELECT GETDATE() AS server_now,
                 {
                     snapshot.ExecutionServer = Text(reader, "execution_server");
                     DateTime? serverNow = ServerDateTime(reader, "server_now");
+                    snapshot.ServerNow = serverNow;
                     if (serverNow.HasValue && snapshot.RunningSince.HasValue)
                     {
                         TimeSpan elapsed = serverNow.Value - snapshot.RunningSince.Value;

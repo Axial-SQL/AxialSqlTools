@@ -165,6 +165,24 @@ namespace AxialSqlTools.JobQuickView
         public JobQuickViewHistoryItem Item { get; private set; }
         public bool IsActive { get; }
         public bool IsStale { get; private set; }
+        public string DayLabel => Item.StartedAt?.ToString("ddd, MMM d, yyyy", CultureInfo.CurrentCulture) ?? "Unknown date";
+        public string StartText => Item.StartedAt?.ToString("HH:mm:ss", CultureInfo.InvariantCulture) ?? "--:--:--";
+        public string TimeText => JobQuickViewPresentation.Duration(IsActive ? elapsed : Item.Duration);
+        public string OutcomeText => IsStale ? "Unconfirmed" : Value(Item.Outcome, "Unknown");
+        public string RunToolTip => Title + Environment.NewLine + Summary;
+        public double DurationShare { get; }
+        public string StepLabel => Item.StepId + ".  " + Value(Item.StepName, "Unnamed step");
+        private bool isSelected;
+        public bool IsSelected
+        {
+            get => isSelected;
+            set
+            {
+                if (isSelected == value) return;
+                isSelected = value;
+                PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelected)));
+            }
+        }
         public bool IsAnimating => IsActive && !IsStale;
         internal int HistoryBoundary { get; }
         internal int? AgentSessionId { get; private set; }
@@ -180,9 +198,10 @@ namespace AxialSqlTools.JobQuickView
             IsActive ? "Elapsed time unavailable" : "Duration unavailable");
         public event PropertyChangedEventHandler PropertyChanged;
 
-        public JobQuickViewExecutionRow(JobQuickViewHistoryItem item)
+        public JobQuickViewExecutionRow(JobQuickViewHistoryItem item, TimeSpan? runDuration = null)
         {
             Item = item ?? throw new ArgumentNullException(nameof(item));
+            DurationShare = JobQuickViewPresentation.DurationShare(item.Duration, runDuration);
         }
 
         private JobQuickViewExecutionRow(JobQuickViewSnapshot snapshot, string serverName, int historyBoundary)
@@ -239,6 +258,8 @@ namespace AxialSqlTools.JobQuickView
             elapsed = next;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DurationText)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Summary)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(TimeText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RunToolTip)));
         }
 
         internal void MarkActivityStale()
@@ -252,6 +273,7 @@ namespace AxialSqlTools.JobQuickView
         {
             // The active item's individual fields are not observable, so also refresh Item bindings.
             foreach (string property in new[] { nameof(Item), nameof(Title), nameof(Summary), nameof(DurationText),
+                nameof(DayLabel), nameof(StartText), nameof(TimeText), nameof(OutcomeText), nameof(RunToolTip),
                 nameof(EntryLabel), nameof(IsStale), nameof(IsAnimating) })
                 PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
         }

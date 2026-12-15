@@ -28,6 +28,7 @@ namespace AxialSqlTools.JobQuickView
         // a new live execution that may not have received its start timestamp yet.
         public DateTime? ActivityStartedAt { get; internal set; }
         public DateTime? ActivityStoppedAt { get; internal set; }
+        public DateTime? ServerNow { get; internal set; }
         public DateTime? NextRun { get; internal set; }
         public DateTime? LastRunStarted { get; internal set; }
         public TimeSpan? LastRunDuration { get; internal set; }
