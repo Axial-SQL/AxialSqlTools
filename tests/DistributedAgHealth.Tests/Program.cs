@@ -2,7 +2,7 @@ using System;
 using System.Linq;
 using AxialSqlTools;
 
-public static class HealthSemanticsTests
+public static partial class HealthSemanticsTests
 {
     private static int passed;
 
@@ -117,22 +117,40 @@ public static class HealthSemanticsTests
         var suspendedDag = Forwarder();
         var suspendedDagRow = Database("DAG", "AGEYMP0_AWS", true, true, 2);
         suspendedDagRow.IsSuspended = true;
+        suspendedDagRow.SuspendReason = "SUSPEND_FROM_USER";
+        suspendedDagRow.LagSeconds = 0;
+        suspendedDagRow.RedoQueueKb = 49152;
         suspendedDag.Databases.Add(suspendedDagRow);
-        CheckLocal("Explicit DAG local suspension is retained with physical metrics", suspendedDag,
-            DistributedAgHealthLevel.Critical, DistributedAgHealthLevel.Critical, snapshot =>
+        CheckLocal("Suspended inbound link preserves physical health", suspendedDag,
+            DistributedAgHealthLevel.Critical, DistributedAgHealthLevel.Healthy, snapshot =>
             {
-                Require(snapshot.LocalCriticalCount == 1 && !string.IsNullOrEmpty(snapshot.LocalDatabases[0].LocalIssue), "DAG suspension discarded");
-                Require(snapshot.Databases[0].StatusLevel == DistributedAgHealthLevel.Healthy, "Underlying source row was overwritten");
+                var row = new DistributedAgDashboardView(snapshot).Local.Single();
+                Require(snapshot.LocalHealthyCount == 1 && snapshot.LocalCriticalCount == 0, "Link repainted the physical copy");
+                Require(row.Healthy && row.HasIssue && row.State.Text == "Suspended", "Link alert lost");
+                Require(row.Metrics.SuspendReason == "SUSPEND_FROM_USER" && row.Queue == 49152, "Link diagnostics lost");
+                Require(row.Lag == null && row.LagText == "N/A", "Suspension displayed a misleading zero");
             });
         var disconnectedDag = Forwarder();
         disconnectedDag.Members[1].ConnectedStateCode = 0;
-        CheckLocal("Explicit local DAG disconnection is retained", disconnectedDag, DistributedAgHealthLevel.Critical, DistributedAgHealthLevel.Critical);
+        CheckLocal("DAG disconnection stays on the link", disconnectedDag,
+            DistributedAgHealthLevel.Critical, DistributedAgHealthLevel.Healthy, snapshot =>
+            {
+                var link = new DistributedAgDashboardView(snapshot).Members.Single(r => r.Member == snapshot.Members[1]);
+                Require(link.HasIssue && link.State.Text == "Disconnected", "Forwarder disconnection hidden");
+                Require(snapshot.LocalHealthyCount == 1, "Disconnect repainted the underlying database");
+            });
         var localFallback = new DistributedAgHealthSnapshot { GroupName = "DAG", IsDistributed = true };
-        localFallback.Members.Add(Member("DAG", "Source", true, true, 1));
-        localFallback.Members.Add(Member("DAG", "Target", true, false, 2));
-        localFallback.Databases.Add(Database("DAG", "Source", true, true, 1));
-        CheckLocal("DAG local fallback when physical rows unavailable", localFallback, DistributedAgHealthLevel.Healthy,
-            DistributedAgHealthLevel.Healthy, snapshot => Require(snapshot.LocalDatabases[0].IsDistributedGroup, "DAG fallback missing"));
+        localFallback.Members.Add(Member("DAG", "Source", true, false, 1));
+        localFallback.Members.Add(Member("DAG", "Target", true, true, 2));
+        localFallback.Databases.Add(Database("DAG", "Target", true, true, 2));
+        CheckLocal("Link-only rows leave the physical copy unknown", localFallback, DistributedAgHealthLevel.Healthy,
+            DistributedAgHealthLevel.Unknown, snapshot =>
+            {
+                var row = new DistributedAgDashboardView(snapshot).Local.Single();
+                Require(snapshot.LocalUnknownCount == 1 && snapshot.LocalGroupNames.Count == 0, "DAG treated as local AG");
+                Require(row.First.Level == DistributedAgHealthLevel.Unknown && !row.Healthy, "Link certified an unseen local copy");
+                Require(row.Name == "Application" && row.Metrics == snapshot.Databases.Single(), "Link-only data lost");
+            });
         var mixed = Regular();
         var catchingUp = Database("Regular", "Node1", false, true, 1);
         catchingUp.DatabaseName = "CatchingUp";
@@ -152,7 +170,9 @@ public static class HealthSemanticsTests
         other.IsSuspended = true;
         unrelated.Databases.Add(other);
         CheckLocal("Unrelated rows cannot affect selected topology", unrelated, DistributedAgHealthLevel.Healthy, DistributedAgHealthLevel.Healthy);
-        Console.WriteLine(passed + " health scenarios passed.");
+        DashboardViewTests();
+        QueueHistoryTests.Run();
+        Console.WriteLine(passed + " health and dashboard scenarios passed.");
     }
 
     private static void Check(string name, Action<DistributedAgHealthSnapshot> arrange, DistributedAgHealthLevel expected)

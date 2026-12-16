@@ -42,13 +42,18 @@ FROM @Groups WHERE group_id = @GroupId;
 
 SELECT g.name AS GroupName, CONVERT(nvarchar(36), g.group_id) AS GroupId, g.is_distributed,
        ar.replica_server_name AS MemberName, ar.endpoint_url, ar.availability_mode_desc,
-       ars.replica_id AS StateReplicaId, ars.is_local, ars.role, ars.connected_state,
-       ars.connected_state_desc, ars.operational_state, ars.synchronization_health,
+       ars.replica_id AS StateReplicaId, ars.is_local,
+       -- A secondary can identify its primary even when the replica DMV only returns
+       -- the local row. Keep the missing state, connection and health unknown.
+       CASE WHEN ars.replica_id IS NULL AND ags.primary_replica = ar.replica_server_name
+            THEN 1 ELSE ars.role END AS role, ars.connected_state,
+       ars.connected_state_desc, ars.operational_state, ars.operational_state_desc, ars.synchronization_health,
        ars.last_connect_error_number, ars.last_connect_error_description, ars.last_connect_error_timestamp
 FROM sys.availability_replicas AS ar
 JOIN @Groups AS g ON g.group_id = ar.group_id
 LEFT JOIN sys.dm_hadr_availability_replica_states AS ars
   ON ars.group_id = ar.group_id AND ars.replica_id = ar.replica_id
+LEFT JOIN sys.dm_hadr_availability_group_states AS ags ON ags.group_id = ar.group_id
 ORDER BY g.is_distributed DESC, g.name, ar.replica_server_name;
 
 ;WITH DatabaseRows AS
@@ -64,6 +69,9 @@ ORDER BY g.is_distributed DESC, g.name, ar.replica_server_name;
     JOIN @Groups AS g ON g.group_id = adc.group_id AND g.is_distributed = 0
     JOIN sys.dm_hadr_availability_replica_states AS local_replica
       ON local_replica.group_id = adc.group_id AND local_replica.is_local = 1
+    JOIN sys.availability_replicas AS local_config
+      ON local_config.group_id = local_replica.group_id AND local_config.replica_id = local_replica.replica_id
+    WHERE local_config.availability_mode <> 4 -- Configuration-only replicas do not host database copies.
 )
 SELECT g.name AS GroupName, CONVERT(nvarchar(36), g.group_id) AS GroupId, g.is_distributed,
        COALESCE(adc.database_name, dbs.name, CONVERT(nvarchar(36), roster.group_database_id)) AS DatabaseName,
@@ -73,8 +81,10 @@ SELECT g.name AS GroupName, CONVERT(nvarchar(36), g.group_id) AS GroupId, g.is_d
        drs.synchronization_state, drs.synchronization_state_desc, drs.synchronization_health,
        drs.database_state, drs.database_state_desc, drs.is_suspended, drs.suspend_reason_desc,
        drs.log_send_queue_size, drs.log_send_rate, drs.redo_queue_size, drs.redo_rate,
-       CASE WHEN drs.is_suspended = 1 OR (drs.is_local = 1 AND ars.role = 1)
-            THEN NULL ELSE drs.secondary_lag_seconds END AS LagSeconds,
+       -- SQL Server can report zero while movement is suspended. Never display
+       -- primary, resolving or unknown-role values as measured secondary lag.
+       CASE WHEN ars.role = 2 AND drs.is_suspended = 0
+            THEN drs.secondary_lag_seconds END AS LagSeconds,
        drs.last_hardened_time, drs.last_redone_time, drs.last_commit_time
 FROM DatabaseRows AS roster
 JOIN @Groups AS g ON g.group_id = roster.group_id
@@ -199,6 +209,7 @@ ORDER BY DatabaseName, g.is_distributed, g.name, MemberName;";
                 RoleCode = role,
                 ConnectedStateCode = Number<int>(reader, "connected_state"),
                 OperationalStateCode = Number<int>(reader, "operational_state"),
+                OperationalState = Text(reader, "operational_state_desc"),
                 SynchronizationHealthCode = health
             };
         }

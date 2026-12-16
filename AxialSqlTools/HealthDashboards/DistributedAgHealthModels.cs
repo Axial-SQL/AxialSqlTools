@@ -62,6 +62,7 @@ namespace AxialSqlTools
         public bool HasState { get; set; }
         public int? RoleCode { get; set; }
         public int? ConnectedStateCode { get; set; }
+        public string OperationalState { get; set; }
         public int? OperationalStateCode { get; set; }
         public int? SynchronizationHealthCode { get; set; }
         public DistributedAgHealthLevel StatusLevel { get; set; } = DistributedAgHealthLevel.Unknown;
@@ -87,9 +88,8 @@ namespace AxialSqlTools
         public string DatabaseState { get; set; }
         public bool? IsSuspended { get; set; }
         public string SuspendReason { get; set; }
-        public string LocalIssue { get; set; }
         public string DisplayHealth => StatusLevel == DistributedAgHealthLevel.Critical
-            ? (IsSuspended == true ? "Suspended" : !string.IsNullOrEmpty(LocalIssue) ? "Local DAG issue" : "Needs attention")
+            ? (IsSuspended == true ? "Suspended" : "Needs attention")
             : StatusLevel == DistributedAgHealthLevel.Warning ? "Partially healthy"
             : StatusLevel == DistributedAgHealthLevel.Healthy ? "Healthy" : "Not visible";
         public long? SendQueueKb { get; set; }
@@ -104,11 +104,6 @@ namespace AxialSqlTools
         public int? SynchronizationHealthCode { get; set; }
         public int? DatabaseStateCode { get; set; }
         public DistributedAgHealthLevel StatusLevel { get; set; } = DistributedAgHealthLevel.Unknown;
-
-        internal DistributedAgDatabaseHealth CopyForLocalView()
-        {
-            return (DistributedAgDatabaseHealth)MemberwiseClone();
-        }
     }
 
     /// <summary>Evaluates reported SQL Server health without inventing queue or lag thresholds.</summary>
@@ -138,6 +133,8 @@ namespace AxialSqlTools
             foreach (var database in snapshot.Databases)
             {
                 database.Role = RoleText(database.IsDistributedGroup, database.RoleCode);
+                if (database.IsSuspended != false || database.RoleCode != 2 || !database.HasState)
+                    database.LagSeconds = null;
                 if (database.IsSuspended == true || database.SynchronizationHealthCode == 0 ||
                     database.SynchronizationStateCode == 0 || database.DatabaseStateCode >= 3)
                     database.StatusLevel = DistributedAgHealthLevel.Critical;
@@ -217,10 +214,9 @@ namespace AxialSqlTools
 
             var localMembers = snapshot.Members.Where(member => member.IsLocal == true).ToList();
             var physicalMembers = localMembers.Where(member => !member.IsDistributedGroup).ToList();
-            if (physicalMembers.Count == 0) physicalMembers = localMembers;
             snapshot.LocalGroupNames.Clear();
             snapshot.LocalGroupNames.AddRange(physicalMembers.Select(member => member.GroupName)
-                .Concat(snapshot.LocalDatabases.Select(database => database.GroupName))
+                .Concat(snapshot.LocalDatabases.Where(database => !database.IsDistributedGroup).Select(database => database.GroupName))
                 .Where(name => !string.IsNullOrEmpty(name)).Distinct(StringComparer.Ordinal)
                 .OrderBy(name => name, StringComparer.CurrentCulture));
 
@@ -234,16 +230,14 @@ namespace AxialSqlTools
                     " (underlying AG: " + physicalRole + ")";
 
             var levels = snapshot.LocalDatabases.Select(database => database.StatusLevel)
-                .Concat(physicalMembers.Select(LocalMemberLevel))
-                .Concat(localMembers.Where(member => member.IsDistributedGroup).Select(LocalMemberLevel)
-                    .Where(level => level == DistributedAgHealthLevel.Critical || level == DistributedAgHealthLevel.Warning)).ToList();
+                .Concat(physicalMembers.Select(LocalMemberLevel)).ToList();
             bool limitedVisibility = snapshot.LocalDatabases.Count == 0 || physicalMembers.Count == 0 ||
                 levels.Contains(DistributedAgHealthLevel.Unknown);
             if (levels.Contains(DistributedAgHealthLevel.Critical))
             {
                 snapshot.LocalStatusLevel = DistributedAgHealthLevel.Critical;
                 snapshot.LocalStatusText = "Needs attention";
-                snapshot.LocalStatusDetail = "A local database or replica has an active health issue, including any reported local distributed AG data movement issue.";
+                snapshot.LocalStatusDetail = "A local database or physical replica has an active health issue.";
             }
             else if (levels.Contains(DistributedAgHealthLevel.Warning))
             {
@@ -286,19 +280,16 @@ namespace AxialSqlTools
 
         private static DistributedAgDatabaseHealth CreateLocalDatabase(IGrouping<string, DistributedAgDatabaseHealth> rows)
         {
-            var result = rows.OrderBy(database => database.IsDistributedGroup).First().CopyForLocalView();
-            var adverseDagRow = rows.Where(database => database.IsDistributedGroup &&
-                    (database.StatusLevel == DistributedAgHealthLevel.Critical || database.StatusLevel == DistributedAgHealthLevel.Warning))
-                .OrderByDescending(database => database.StatusLevel == DistributedAgHealthLevel.Critical).FirstOrDefault();
-            if (!result.IsDistributedGroup && adverseDagRow != null)
+            var physical = rows.FirstOrDefault(row => !row.IsDistributedGroup);
+            if (physical != null) return physical;
+
+            // A link row proves the database exists, but says nothing about the physical copy.
+            // Keep its name in the local list. All link metrics stay on the original DMV row.
+            return new DistributedAgDatabaseHealth
             {
-                result.LocalIssue = adverseDagRow.IsSuspended == true
-                    ? "Local distributed AG data movement is suspended. " + adverseDagRow.SuspendReason
-                    : "A local distributed AG database row reports " + adverseDagRow.DisplayHealth.ToLowerInvariant() + ".";
-                if (adverseDagRow.StatusLevel == DistributedAgHealthLevel.Critical || result.StatusLevel == DistributedAgHealthLevel.Healthy)
-                    result.StatusLevel = adverseDagRow.StatusLevel;
-            }
-            return result;
+                DatabaseName = rows.Key, IsLocal = true, Role = "Not visible",
+                StatusLevel = DistributedAgHealthLevel.Unknown
+            };
         }
 
         private static bool IsSelectedGroup(DistributedAgHealthSnapshot snapshot, string groupId, string groupName)

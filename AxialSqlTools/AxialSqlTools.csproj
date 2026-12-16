@@ -114,6 +114,11 @@
     <Compile Include="HealthDashboards\DistributedAgDashboardCommand.cs" />
     <Compile Include="HealthDashboards\DistributedAgDashboardWindow.cs" />
     <Compile Include="HealthDashboards\DistributedAgHealthModels.cs" />
+    <Compile Include="HealthDashboards\DistributedAgDashboardView.cs" />
+    <Compile Include="HealthDashboards\DistributedAgTopology.cs" />
+    <Compile Include="HealthDashboards\DistributedAgQueueChart.cs" />
+    <Compile Include="HealthDashboards\DistributedAgQueueHistory.cs" />
+    <Compile Include="HealthDashboards\DistributedAgDashboardDetails.cs" />
     <Compile Include="HealthDashboards\DistributedAgHealthService.cs" />
     <Compile Include="HealthDashboards\DistributedAgDashboardControl.xaml.cs">
       <DependentUpon>DistributedAgDashboardControl.xaml</DependentUpon>

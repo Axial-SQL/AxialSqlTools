@@ -8,5 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../AxialSqlTools/HealthDashboards/DistributedAgHealthModels.cs" Link="DistributedAgHealthModels.cs" />
+    <Compile Include="../../AxialSqlTools/HealthDashboards/DistributedAgDashboardView.cs" Link="DistributedAgDashboardView.cs" />
+    <Compile Include="../../AxialSqlTools/HealthDashboards/DistributedAgQueueHistory.cs" Link="DistributedAgQueueHistory.cs" />
   </ItemGroup>
 </Project>

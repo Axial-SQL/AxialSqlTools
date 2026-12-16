@@ -1,72 +1,73 @@
 # AG Health Dashboard
 
-View regular and distributed availability group health inside SSMS 22. The dashboard starts with databases on the connected SQL Server instance and separates their local health from the wider availability group's visible state.
+Use the dashboard in SSMS 22 to check the databases on the connected SQL Server instance and trace data movement through a regular or distributed availability group (AG).
 
-## Open the dashboard
+## Open a dashboard
 
-Right-click an availability group under **Always On High Availability > Availability Groups**, then choose **AG Health Dashboard**. Regular AGs and distributed AGs use the same menu item. The dashboard captures the selected group's catalog name and Object Explorer connection before opening, independently of the active query window.
+Right-click a group in **Object Explorer > Always On High Availability > Availability Groups** and choose **AG Health Dashboard**. You can also select a connected server or one of its nodes, open **Axial SQL Tools > Tools > AG Health Dashboard** and choose a group in the upper left.
 
-You can also select a connected instance or one of its nodes in Object Explorer and use **Axial SQL Tools toolbar > Tools > AG Health Dashboard**. Choose a regular or distributed AG from the dropdown. Selecting an AG node opens that group directly.
+Each document uses the Object Explorer connection captured when you opened it, independently of the active query editor. Selecting a different group changes the document caption and clears the previous observations. To see the view from another instance, open a dashboard from that instance.
 
-## Dashboard layout
+## Investigate a problem
 
-Two summary cards separate **local database health** from **selected AG visibility**. A healthy local database result does not establish that every replica or distributed AG link is healthy.
+1. Find **THIS NODE** in the topology. The heading identifies the connected instance and its role. On a distributed AG forwarder, it can also identify the instance as the primary of its underlying AG.
+2. Select a node to see its replica details. Select a connection to inspect its databases or, for a disconnected member, its connection details. **More** opens the full replica list.
+3. Start with **Local databases**. Rows with issues appear first, followed by unavailable reports. Select a status count to filter. Select it again to clear that filter. Use **Ctrl+F** to search and click a column heading to sort.
+4. Select a database to inspect its state, suspension reason, lag, last hardened and redone times, and queue history. **Additional metrics** includes the source, both queues in KB, rates in KB/s and last commit time when reported. The copy button copies the selected details, source and observation time.
+5. Press **Esc** to clear a search, remove filters or close details. Select another row, double-click the same row or choose **Details** to reopen the pane.
 
-The detail tabs are:
-
-| Tab | Scope |
+| View | What it reports |
 | --- | --- |
-| **Databases on this node** | The default view. Database replication state on the connected SQL Server instance for the selected group, including its local underlying AG when a distributed AG is selected. |
-| **Replica details** | The broader database replica rows returned by the connected instance, including remote rows when SQL Server makes them visible. |
-| **Availability replicas** | Replica states for the selected regular AG, or the selected distributed AG's participating AGs plus its visible underlying AG replicas. Each card identifies its group and scope. |
+| **Local databases** | One row per local database. The local copy and the selected data movement path are evaluated separately. |
+| **Database replicas** | All visible database reports, including the group and replica for each row. A database can appear separately for its underlying AG and the distributed link. |
+| **Replicas** | Configured AG members, roles, mode, reported connection and operational state, endpoint and last connection error. **View database replicas** filters to one member. |
 
-Database rows include synchronization and database state, suspension, send/redo queues in KB, rates in KB/s, and timestamps where the DMV supplies them. The dashboard shows the connected instance and the scope of each result.
+Issue counts on the last two tabs include rows outside the selected path. Database and link counts on the first tab can overlap. For example, a forwarder can show all eight local copies healthy and one inbound link suspended. Select the affected row to see the suspension reason and the local state together.
 
-Use manual refresh or optional automatic refresh every 30 seconds. Hidden windows do not start new timed refreshes; closing a window cancels its query. If refresh fails, any previous snapshot is labeled stale.
+## Which metrics am I seeing?
 
-## Regular AGs and distributed AG forwarders
+| Connected role | Source in Local databases |
+| --- | --- |
+| Regular primary | The selected secondary's reported status, lag and send queue. When several secondaries exist, the most severe reported path is selected initially. Use the selector below the grid to switch. |
+| Regular secondary | This instance's own reported lag and redo queue. The primary's name can be visible even when its current health is unavailable. |
+| Global primary | Outbound distributed reports for the forwarder and the send queue. |
+| Forwarder | The physical copy comes from the participating local AG. The inbound distributed row supplies the link state, lag and redo queue. |
+| Participating AG secondary without a visible distributed role | Local secondary metrics, explicitly labeled as local. |
 
-For a **regular AG**, the local database view includes that group's databases on the connected instance. Local rows are available on both primary and secondary replicas. A secondary's limited view of other replicas does not make its own local database rows unavailable.
+The group name in the distributed configuration identifies each participating AG. The dashboard keeps the underlying and distributed reports separate. A missing physical report remains unknown even if the distributed row is healthy. A configured regular database without a local DMV row remains visible. Configuration-only replicas do not supply a database copy.
 
-For a **distributed AG**, the dashboard queries the selected distributed group and identifies its underlying local regular AG by matching the distributed AG's participating AG names. This matters on a forwarder: its local database rows can belong to an underlying AG with `is_distributed = 0`. Filtering database rows only to the distributed AG's group ID would omit these local results.
+**Not visible** means the current connection cannot establish that state. **N/A** means a metric is unavailable or inapplicable. Lag uses only a reported `secondary_lag_seconds` from a non-suspended secondary. SQL Server can report zero during a suspension. Last redo time represents activity and is never used to estimate lag. A healthy asynchronous replica can be synchronizing. The queue bars show relative size within the view and do not imply a failure threshold.
 
-Distributed link health remains separate from the underlying local AG's database health. An explicitly reported local distributed AG suspension or failure still needs attention, even when the underlying AG's physical database is healthy. Rows from an unrelated local AG are not included merely because it is on the same instance.
+## Refresh and history
 
-## Reading health and lag
+**Refresh** or **F5** reloads the group list and selected snapshot. Automatic refresh defaults to 30 seconds and supports 15, 30, 60 seconds or **Off**. Hiding or closing a pane cancels outstanding reads. A failed refresh marks the last successful snapshot stale and offers **Retry**.
 
-This is a read-only snapshot of metadata and DMVs on the connected instance. It does not connect to endpoint URLs, query every underlying replica, change replication settings, or initiate failover.
+The chart uses up to 15 minutes of observations collected in this dashboard session. A new dashboard starts without historical samples. Missing reports, failed reads and long pauses leave gaps. The history has a memory limit, so very large groups or rapid manual refreshes can shorten the displayed interval. Refresh and chart times use the workstation clock. DMV timestamps are shown as returned by SQL Server.
 
-A global primary usually exposes more remote state than a forwarder or secondary. Remote rows may be missing or represent the last state reported to this instance. Scope and visibility labels describe what was observed; they do not establish health across the whole distributed AG. Missing values are shown as **Not visible**, **N/A**, or **Partial visibility**, rather than being treated as healthy or zero.
+The dashboard follows the SSMS light or dark theme by default. Select the theme button to switch for this pane. Shift-click it to follow SSMS again.
 
-The lag column uses SQL Server's `secondary_lag_seconds` DMV value when it is available and applicable. An unavailable value is **N/A**, not zero. Local primary rows show **N/A**: a forwarder's underlying AG is primary locally, which does not measure its inbound distributed AG lag. Lag is also unavailable while data movement is suspended, because SQL Server can otherwise report a misleading zero. A last-redo timestamp is an activity timestamp, not a lag measurement; time since last redo is not presented as replication lag.
+## Access and scope
 
-Asynchronous replicas can be healthy while synchronizing. Queue sizes are displayed without arbitrary failure thresholds. Historical connection errors do not override current healthy connectivity. A healthy observed result is not proof of failover readiness or zero data loss.
+- SSMS 22 with Axial SQL Tools and SQL Server 2016 or later with Always On enabled.
+- Metadata access through `VIEW ANY DEFINITION` and server state access through `VIEW SERVER STATE` for SQL Server 2016-2019 or `VIEW SERVER PERFORMANCE STATE` for SQL Server 2022 and later.
+- Read-only access through the selected Object Explorer connection in `master`. The dashboard does not connect to replica endpoints, alter replication, resume movement or initiate failover.
 
-## Requirements
-
-- SSMS 22 with Axial SQL Tools.
-- SQL Server 2016 or later with Always On enabled.
-- `VIEW ANY DEFINITION`, plus `VIEW SERVER STATE` on SQL Server 2016-2019 or `VIEW SERVER PERFORMANCE STATE` on SQL Server 2022 and later.
-
-The context menu is available on AG nodes without querying SQL Server while the menu opens. Metadata and health queries run after the dashboard opens.
+Remote state reflects the latest report available to the connected instance. For the broadest view, check the primary or global primary. A healthy view alone cannot establish failover readiness or zero data loss.
 
 ## Validation
 
-Run the health classification regression scenarios with .NET 8:
+Run the self-contained health, path-selection and queue-history regression scenarios with .NET 8.
 
 ```shell
 dotnet run --project tests/DistributedAgHealth.Tests
 ```
 
-For integration validation, build the VSIX on Windows with SSMS 22 dependencies. Check:
+For integration testing, build the VSIX on Windows and open it in SSMS 22.
 
-- Regular AG primary and secondary: local database rows and selected group identity.
-- Distributed AG global primary and forwarder: local underlying AG database rows and separate distributed link state.
-- Multiple local AGs: no unrelated AG databases in the selected group's local view.
-- Missing remote rows, unavailable DMV values, healthy asynchronous replication, disconnection, and suspension.
-- Missing permissions, stale snapshots after failed refresh, refresh cancellation, and light/dark themes.
-- Object Explorer targeting when the active query is connected to another server, repeated menu opening, and opening from the toolbar.
+- Check the context menu and toolbar when the active query targets another server. Open two independent dashboards and switch groups.
+- Check regular primary and secondary views, multiple secondaries, a global primary, a forwarder and a participating AG secondary. Compare the displayed role, queue and lag with the exact DMV row.
+- Verify local health during an inbound suspension, a missing physical report, a disconnection and a role reversal. Check the detail reason, copy action and issue counts.
+- Verify the automatic and manual refresh controls, filters, sort order, stale indicators, permissions errors, visibility changes and disposal. Confirm the chart never connects samples across groups.
+- Check light and dark themes, keyboard navigation, high DPI, narrow panes and long instance names.
 
-Menu integration uses SSMS's Object Explorer tree and should be checked after SSMS updates.
-
-Microsoft references: [Distributed availability groups](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/distributed-availability-groups), [replica state DMV](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-availability-replica-states-transact-sql), and [database replica state DMV](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql).
+Microsoft references include [distributed availability groups](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/distributed-availability-groups), [replica state](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-availability-replica-states-transact-sql) and [database replica state](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql).

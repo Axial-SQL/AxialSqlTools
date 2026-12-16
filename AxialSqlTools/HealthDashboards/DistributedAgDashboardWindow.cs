@@ -9,19 +9,31 @@ namespace AxialSqlTools
         public DistributedAgDashboardWindow() : base(null)
         {
             Caption = "AG Health Dashboard";
-            Content = new DistributedAgDashboardControl();
+            var dashboard = new DistributedAgDashboardControl();
+            dashboard.GroupSelected += SetCaption;
+            Content = dashboard;
         }
 
         public void Initialize(ScriptFactoryAccess.ConnectionInfo connection, string availabilityGroupName)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             ((DistributedAgDashboardControl)Content).Initialize(connection, availabilityGroupName);
-            Caption = "AG Health Dashboard | " + (availabilityGroupName ?? connection.ServerName);
+            SetCaption(availabilityGroupName ?? connection.ServerName);
+        }
+
+        private void SetCaption(string name)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            Caption = "AG Health Dashboard | " + name;
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) (Content as DistributedAgDashboardControl)?.Dispose();
+            if (disposing && Content is DistributedAgDashboardControl dashboard)
+            {
+                dashboard.GroupSelected -= SetCaption;
+                dashboard.Dispose();
+            }
             base.Dispose(disposing);
         }
     }
