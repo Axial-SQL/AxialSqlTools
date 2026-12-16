@@ -120,7 +120,11 @@ namespace AxialSqlTools
 
         private void PanelClick(object sender, MouseButtonEventArgs e)
         {
-            if (e.OriginalSource == Recipients) FocusInput();
+            // Clicking anywhere in the free space should work like clicking the text box.
+            if (e.OriginalSource != Recipients) return;
+            FocusInput();
+            AddressBox.CaretIndex = AddressBox.Text.Length;
+            if (AddressBox.Text.Length == 0) ShowSuggestions(true);
         }
 
         private void AddressClick(object sender, MouseButtonEventArgs e)

@@ -45,6 +45,26 @@ namespace AxialSqlTools
             previous != null && Mode == previous.Mode && Source == previous.Source &&
             FileName == previous.FileName && Tables.SequenceEqual(previous.Tables);
 
+        internal string DeliverySummary
+        {
+            get
+            {
+                if (Mode == EmailDelivery.Csv && Tables.Count > 1)
+                    return "One CSV per result set in a ZIP file.";
+                if (InlineTables.Count == 0) return string.Empty;
+
+                long shown = InlineRowCount;
+                long total = RowCount;
+                if (HasAttachment)
+                    return shown < total
+                        ? $"{shown:N0} of {total:N0} rows in the message. Excel includes all rows."
+                        : "The message and Excel both include all selected rows.";
+                return shown < total
+                    ? $"Only {shown:N0} of {total:N0} rows will be sent."
+                    : "All selected rows will be sent in the message.";
+            }
+        }
+
         internal string AttachmentSummary
         {
             get
