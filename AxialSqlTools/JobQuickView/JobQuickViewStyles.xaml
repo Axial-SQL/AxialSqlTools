@@ -56,7 +56,7 @@
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
     <Style x:Key="Heading" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="17" />
+        <Setter Property="FontSize" Value="15" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="VerticalAlignment" Value="Center" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -65,7 +65,7 @@
     <Style x:Key="Divider" TargetType="Border">
         <Setter Property="Width" Value="1" />
         <Setter Property="Height" Value="14" />
-        <Setter Property="Margin" Value="12,0" />
+        <Setter Property="Margin" Value="9,0" />
         <Setter Property="Background" Value="{DynamicResource AxialThemeSubtleBorderBrush}" />
     </Style>
     <Style x:Key="JobMenu" TargetType="ContextMenu" BasedOn="{StaticResource {x:Type ContextMenu}}">
@@ -82,20 +82,20 @@
         </Setter>
     </Style>
     <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Padding" Value="11,5" />
-        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="9,3" />
+        <Setter Property="MinHeight" Value="28" />
         <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
     </Style>
     <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource Action}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="Padding" Value="6,3" />
-        <Setter Property="MinHeight" Value="27" />
+        <Setter Property="Padding" Value="5,2" />
+        <Setter Property="MinHeight" Value="24" />
         <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}" />
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource AxialPrimaryButtonStyle}">
-        <Setter Property="Padding" Value="12,5" />
-        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="Padding" Value="10,3" />
+        <Setter Property="MinHeight" Value="28" />
         <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <Style x:Key="Badge" TargetType="TextBlock">
@@ -191,7 +191,7 @@
         </DockPanel>
     </DataTemplate>
     <DataTemplate x:Key="RunRow">
-        <Grid Margin="14,0" MinHeight="39" ToolTip="{Binding RunToolTip}" AutomationProperties.Name="{Binding RunToolTip}">
+        <Grid Margin="10,0" MinHeight="30" ToolTip="{Binding RunToolTip}" AutomationProperties.Name="{Binding RunToolTip}">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="63" /><ColumnDefinition /><ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
@@ -302,7 +302,12 @@
                 <ControlTemplate TargetType="TabControl">
                     <DockPanel Background="{TemplateBinding Background}" KeyboardNavigation.TabNavigation="Local">
                         <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1">
-                            <TabPanel Margin="18,0,0,0" IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
+                            <DockPanel Margin="4,0,12,0">
+                                <TabPanel DockPanel.Dock="Left" IsItemsHost="True" KeyboardNavigation.TabIndex="1" KeyboardNavigation.TabNavigation="Once" />
+                                <!-- Keep the refresh status in the remaining space, outside the tab hit targets. -->
+                                <ContentPresenter Content="{TemplateBinding Tag}" Margin="12,0,0,0"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center" />
+                            </DockPanel>
                         </Border>
                         <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" KeyboardNavigation.TabIndex="2" />
                     </DockPanel>
@@ -313,13 +318,17 @@
     <Style x:Key="NavTab" TargetType="TabItem">
         <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderTextBrush}" />
-        <Setter Property="FontSize" Value="14" />
-        <Setter Property="Margin" Value="0,0,23,0" />
+        <!-- TabPanel arranges headers without their outer margins. Keep the spacing inside each tab. -->
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="Padding" Value="10,5,10,3" />
+        <Setter Property="MinHeight" Value="32" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
-                    <Border x:Name="Underline" BorderThickness="0,0,0,3" Padding="2,3,2,0" Height="43" Background="{TemplateBinding Background}">
-                        <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
+                    <Border x:Name="Underline" BorderThickness="0,0,0,2" Background="{TemplateBinding Background}">
+                        <Border x:Name="Focus" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter x:Name="HeaderContent" ContentSource="Header" VerticalAlignment="Center" />
+                        </Border>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -330,7 +339,10 @@
                             <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
                             <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
-                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter TargetName="HeaderContent" Property="TextElement.FontWeight" Value="SemiBold" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -340,12 +352,15 @@
     <Style x:Key="MessageTab" TargetType="RadioButton">
         <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderTextBrush}" />
-        <Setter Property="Margin" Value="0,0,22,0" />
+        <Setter Property="Padding" Value="9,4,9,2" />
+        <Setter Property="MinHeight" Value="28" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Underline" Height="37" BorderThickness="0,0,0,2" Background="{TemplateBinding Background}">
-                        <ContentPresenter VerticalAlignment="Center" />
+                    <Border x:Name="Underline" BorderThickness="0,0,0,2" Background="{TemplateBinding Background}">
+                        <Border x:Name="Focus" BorderThickness="1" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
@@ -357,6 +372,9 @@
                             <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Focus" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

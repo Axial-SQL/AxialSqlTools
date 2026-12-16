@@ -56,7 +56,10 @@ namespace AxialSqlTools
             theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
             RowLimit.ItemsSource = new[] { 3, 5, 10, 20, 50 };
             DataObject.AddPastingHandler(Message, PastePlainText);
+            Message.IsKeyboardFocusWithinChanged += (s, e) => UpdateMessageHint();
+            Message.TextChanged += (s, e) => UpdateMessageHint();
             Headers.SizeChanged += Composer_SizeChanged;
+            AttachmentCard.SizeChanged += Composer_SizeChanged;
             OptionsStack.SizeChanged += Composer_SizeChanged;
             Senders.SelectionChanged += (s, e) => UpdateSendButton();
             ToRecipients.AddressesChanged += (s, e) => UpdateSendButton();
@@ -79,6 +82,8 @@ namespace AxialSqlTools
             CopySelf.ToolTip = myAddress;
             Server.Text = connection?.ServerName ?? string.Empty;
             Database.Text = connection?.Database ?? string.Empty;
+            ServerInfo.Visibility = string.IsNullOrEmpty(Server.Text) ? Visibility.Collapsed : Visibility.Visible;
+            DatabaseInfo.Visibility = string.IsNullOrEmpty(Database.Text) ? Visibility.Collapsed : Visibility.Visible;
             IncludeFooter.IsEnabled = connection != null;
             IncludeFooter.IsChecked = connection != null;
             IncludeSource.IsEnabled = !string.IsNullOrWhiteSpace(source);
@@ -151,6 +156,14 @@ namespace AxialSqlTools
                 e.CancelCommand();
         }
 
+        // Keep the hint outside the document so it can never be copied into a preview or sent.
+        private void UpdateMessageHint()
+        {
+            bool empty = !Message.IsKeyboardFocusWithin && Message.Document.Blocks.FirstBlock is Paragraph paragraph &&
+                paragraph.NextBlock == null && new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Length == 0;
+            MessageHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        }
+
         private void ShowCc_Click(object sender, RoutedEventArgs e)
         {
             ShowCc.Visibility = Visibility.Collapsed;
@@ -205,10 +218,6 @@ namespace AxialSqlTools
             bool sql = IncludeSource.IsChecked == true;
             SourcePanel.Visibility = sql ? Visibility.Visible : Visibility.Collapsed;
             SourceText.Text = sql ? source : string.Empty;
-            DeliveryHint.Text = mode == EmailDelivery.Inline ? "Only the rows shown in Preview will be sent."
-                : mode == EmailDelivery.ExcelWithPreview ? "Excel includes all rows from the selected results."
-                : mode == EmailDelivery.Csv && selection.Count > 1 ? "One CSV per result set in a ZIP file." : string.Empty;
-            DeliveryHint.Visibility = DeliveryHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             AttachmentCard.Visibility = selection.Count > 0 && mode != EmailDelivery.Inline ? Visibility.Visible : Visibility.Collapsed;
             RowSummary.Text = "0 rows";
             var previous = plan;
@@ -227,6 +236,9 @@ namespace AxialSqlTools
                 FileDetails.Text = string.Empty;
             }
 
+            DeliveryHint.Text = plan?.DeliverySummary ?? string.Empty;
+            DeliveryHint.Visibility = DeliveryHint.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
             if (plan == null || !plan.SameAttachment(previous) || (attachmentPath == null && build == null))
             {
                 ResetAttachment();
@@ -237,6 +249,7 @@ namespace AxialSqlTools
             }
             UpdateView();
             UpdateSendButton();
+            FitDraft();
         }
 
         private void StartAttachment()
@@ -333,7 +346,7 @@ namespace AxialSqlTools
         {
             bool file = FilePreview.Visibility == Visibility.Visible;
             bool preview = Preview.IsChecked == true;
-            Message.Visibility = FormatBar.Visibility = !preview && !file ? Visibility.Visible : Visibility.Collapsed;
+            ComposeArea.Visibility = FormatBar.Visibility = !preview && !file ? Visibility.Visible : Visibility.Collapsed;
             Rendered.Visibility = preview && !file ? Visibility.Visible : Visibility.Collapsed;
             if (preview && !file)
             {
@@ -563,11 +576,13 @@ namespace AxialSqlTools
             bool stack = DraftScroll.ViewportWidth < 720;
             Grid.SetColumn(Options, stack ? 0 : 1);
             Grid.SetRow(Options, stack ? 1 : 0);
-            Options.Width = stack ? double.NaN : 290;
+            Options.Width = stack ? double.NaN : 264;
             Options.BorderThickness = stack ? new Thickness(0, 1, 0, 0) : new Thickness(1, 0, 0, 0);
             Shortcut.Visibility = stack ? Visibility.Collapsed : Visibility.Visible;
-            double minEditor = Headers.ActualHeight + 280;
-            double sidebar = OptionsStack.ActualHeight + 42;
+            double minEditor = Headers.ActualHeight + MessageRow.MinHeight + AttachmentCard.DesiredSize.Height
+                + EditorPanel.Margin.Top + EditorPanel.Margin.Bottom;
+            double sidebar = OptionsStack.ActualHeight + Options.Padding.Top + Options.Padding.Bottom
+                + Options.BorderThickness.Top + Options.BorderThickness.Bottom;
             Draft.Width = Math.Max(Draft.MinWidth, DraftScroll.ViewportWidth);
             Draft.Height = Math.Max(DraftScroll.ViewportHeight, stack ? minEditor + sidebar : Math.Max(minEditor, sidebar));
         }

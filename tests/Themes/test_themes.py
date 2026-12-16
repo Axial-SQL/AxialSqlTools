@@ -134,6 +134,29 @@ class ThemeChecks(unittest.TestCase):
         self.assertIn('Resources["PivotEmphasisVisibility"]', callback)
         self.assertIn("{DynamicResource PivotEmphasisVisibility}", source(PIVOT))
 
+    def test_quick_manage_tab_spacing_stays_inside_headers(self):
+        # WPF TabPanel excludes the outer margin from the space it arranges for each tab.
+        tab_control = PAGES[JOBS].find(f".//{WPF}TabControl")
+        self.assertEqual(tab_control.get("ItemContainerStyle"), "{StaticResource NavTab}")
+        style = PAGES[JOB_STYLES].find(f"{WPF}Style[@{KEY}='NavTab']")
+        margin = setters(style).get("Margin", "0")
+        self.assertTrue(all(float(v) == 0 for v in margin.split(",")), margin)
+        self.assertIsNotNone(style.find(f".//{WPF}ContentPresenter[@ContentSource='Header']"))
+        for border in style.iter(WPF + "Border"):
+            self.assertNotIn("Height", border.attrib)
+            self.assertNotIn("Width", border.attrib)
+        for setter in style.iter(WPF + "Setter"):
+            if not setter.get("TargetName"):
+                self.assertNotIn(setter.get("Property"), ("Height", "Width", "FontWeight"))
+
+    def test_email_icons_do_not_depend_on_private_font_glyphs(self):
+        for view in ("GridToEmail/ToolWindowGridToEmailControl.xaml", "GridToEmail/RecipientEditor.xaml"):
+            with self.subTest(view=view):
+                # Parse character references before checking for private-use glyphs.
+                for node in PAGES[view].iter():
+                    for value in (*node.attrib.values(), node.text or ""):
+                        self.assertNotRegex(value, r"[\ue000-\uf8ff]")
+
     def test_job_editor_refreshes_host_highlighting(self):
         self.assertIn("ApplyEditorTheme", theme_callback(JOBS + ".cs"))
         editor = source("JobQuickView/JobCommandEditorSupport.cs")

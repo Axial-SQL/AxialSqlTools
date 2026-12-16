@@ -16,15 +16,15 @@
 
     <!-- Give AvalonEdit finite bounds even in a split SSMS document group. -->
     <ScrollViewer x:Name="DocumentScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-        <Grid MinWidth="840" MinHeight="525" Width="{Binding ViewportWidth, ElementName=DocumentScroll}"
+        <Grid MinWidth="840" MinHeight="460" Width="{Binding ViewportWidth, ElementName=DocumentScroll}"
               Height="{Binding ViewportHeight, ElementName=DocumentScroll}" SizeChanged="Layout_SizeChanged">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition />
             </Grid.RowDefinitions>
 
-            <DockPanel Margin="18,12">
+            <DockPanel Margin="12,6">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
-                    <Button x:Name="RefreshButton" Style="{StaticResource Action}" Click="Refresh_Click" Margin="0,0,10,0"
+                    <Button x:Name="RefreshButton" Style="{StaticResource Action}" Click="Refresh_Click" Margin="0,0,6,0"
                             ToolTip="Refresh the job, schedules, history and selected execution (F5). Keeps unsaved edits.">
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Icon}" Data="M14,6 A6,6 0 1 0 14,11 M14,1 V6 H9" />
@@ -40,20 +40,20 @@
                                 <TextBlock Text="Start job" />
                             </StackPanel>
                         </Button>
-                        <Button x:Name="StartMenuButton" Style="{StaticResource Primary}" Margin="1,0,0,0" Padding="8,4" IsEnabled="False"
+                        <Button x:Name="StartMenuButton" Style="{StaticResource Primary}" Margin="1,0,0,0" Padding="7,3" IsEnabled="False"
                                 ToolTip="Start from a specific step" AutomationProperties.Name="Start from a specific step" Click="StartMenu_Click">
                             <Path Style="{StaticResource Icon}" Width="11" Height="7" Margin="0" Data="{StaticResource Chevron}" />
                         </Button>
                     </StackPanel>
                     <Button x:Name="StopButton" Visibility="Collapsed" Style="{StaticResource AxialDangerButtonStyle}" Click="Stop_Click"
-                            MinHeight="32" Padding="11,5">
+                            MinHeight="28" Padding="9,3">
                         <StackPanel Orientation="Horizontal">
                             <Rectangle Width="10" Height="10" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,8,0" />
                             <TextBlock Text="Stop job" FontWeight="SemiBold" />
                         </StackPanel>
                     </Button>
                 </StackPanel>
-                <Viewbox Width="40" Margin="0,0,15,0">
+                <Viewbox Width="32" Margin="0,0,10,0">
                     <Canvas Height="43" Width="43">
                         <Path Data="M2,8 C2,0 32,0 32,8 V31 C32,40 2,40 2,31 Z M2,8 C2,16 32,16 32,8 M2,19 C2,27 32,27 32,19"
                               Fill="{DynamicResource AxialThemeBackgroundBrush}" Stroke="{DynamicResource AxialThemeLinkBrush}" StrokeThickness="2" />
@@ -80,9 +80,9 @@
                             <TextBlock x:Name="RunningTime" FontWeight="SemiBold" VerticalAlignment="Center" Margin="7,0,0,0"
                                        Text="{Binding TimeText}" Foreground="{DynamicResource AxialThemeLinkBrush}" />
                         </StackPanel>
-                        <TextBlock x:Name="JobNameText" FontSize="20" Style="{StaticResource Heading}" />
+                        <TextBlock x:Name="JobNameText" FontSize="18" Style="{StaticResource Heading}" />
                     </Grid>
-                    <DockPanel Margin="0,4,0,0">
+                    <DockPanel Margin="0,1,0,0">
                         <Path Style="{StaticResource Icon}" Height="13" Stroke="{DynamicResource AxialThemeMutedForegroundBrush}" Data="M1,2 H15 V7 H1 Z M1,10 H15 V15 H1 Z M4,4 H5 M4,12 H5" />
                         <TextBlock x:Name="ServerText" Style="{StaticResource Meta}" MaxWidth="265" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                         <Border Style="{StaticResource Divider}" />
@@ -92,7 +92,7 @@
                 </StackPanel>
             </DockPanel>
 
-            <Border Grid.Row="1" Padding="11,5,18,5" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}"
+            <Border Grid.Row="1" Padding="6,2,12,2" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}"
                     BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,1">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -108,7 +108,7 @@
                             <TextBlock x:Name="LastRunDetailText" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
                     </Button>
-                    <Border Grid.Column="1" Style="{StaticResource Divider}" Height="20" Margin="5,0,14,0" />
+                    <Border Grid.Column="1" Style="{StaticResource Divider}" Height="16" Margin="5,0,10,0" />
                     <DockPanel Grid.Column="2" Margin="0,0,10,0">
                         <TextBlock Text="Next run" Style="{StaticResource Meta}" Margin="0,0,9,0" />
                         <TextBlock x:Name="NextRunText" FontWeight="SemiBold" Text="Loading" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -125,6 +125,9 @@
                 </Grid>
             </Border>
             <TabControl x:Name="MainTabs" Grid.Row="2" Style="{StaticResource Navigation}" ItemContainerStyle="{StaticResource NavTab}">
+                <TabControl.Tag>
+                    <TextBlock x:Name="RefreshText" Style="{StaticResource Meta}" Text="Loading job information..." />
+                </TabControl.Tag>
                 <TabItem x:Name="StepsTab" AutomationProperties.Name="Steps">
                     <TabItem.Header>
                         <StackPanel Orientation="Horizontal">
@@ -135,19 +138,30 @@
                                      Width="7" Height="7" Visibility="Collapsed" />
                         </StackPanel>
                     </TabItem.Header>
-                    <Grid>
+                    <Grid TextElement.Foreground="{DynamicResource AxialThemeForegroundBrush}">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="286" MinWidth="230" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="515" />
+                            <ColumnDefinition Width="250" MinWidth="210" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="515" />
                         </Grid.ColumnDefinitions>
                         <DockPanel Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-                            <Border DockPanel.Dock="Top" Margin="15,14" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1"
-                                    Background="{DynamicResource AxialThemeInputBackgroundBrush}" CornerRadius="4" Padding="9,0,4,0">
+                            <Border DockPanel.Dock="Top" Margin="10,7" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1"
+                                    Background="{DynamicResource AxialThemeInputBackgroundBrush}" CornerRadius="3" Padding="7,0,2,0">
                                 <DockPanel>
                                     <Path Style="{StaticResource Icon}" Data="{StaticResource Search}" Stroke="{DynamicResource AxialThemeInputForegroundBrush}" />
-                                    <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Padding="7,3" MinHeight="27" Content="&#xD7;" Click="ClearSearch_Click" ToolTip="Clear step filter" />
+                                    <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Padding="6,0" Content="&#xD7;"
+                                            Click="ClearSearch_Click" ToolTip="Clear step filter" AutomationProperties.Name="Clear step filter">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource Quiet}">
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Text, ElementName=StepSearch}" Value="">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
                                     <Grid>
                                         <TextBox x:Name="StepSearch" TextChanged="StepSearch_Changed" PreviewKeyDown="StepSearch_KeyDown"
-                                                 Height="31" VerticalContentAlignment="Center" BorderThickness="0" AutomationProperties.Name="Filter steps" />
+                                                 MinHeight="26" VerticalContentAlignment="Center" BorderThickness="0" AutomationProperties.Name="Filter steps" />
                                         <TextBlock Text="Filter steps" Margin="4,0" IsHitTestVisible="False" Foreground="{DynamicResource AxialThemeInputForegroundBrush}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource Meta}">
@@ -162,8 +176,8 @@
                             <ListBox x:Name="StepsList" SelectionChanged="Steps_SelectionChanged" Style="{StaticResource SideList}" AutomationProperties.Name="Job steps">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <DockPanel Margin="14,10" ToolTip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}">
-                                            <Border Width="26" Height="26" Margin="0,0,12,0" VerticalAlignment="Center" BorderThickness="1"
+                                        <DockPanel Margin="10,6" ToolTip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}">
+                                            <Border MinWidth="23" MinHeight="23" Padding="3,0" Margin="0,0,8,0" VerticalAlignment="Center" BorderThickness="1"
                                                     CornerRadius="4" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}">
                                                 <TextBlock Text="{Binding Latest.StepId}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             </Border>
@@ -174,7 +188,7 @@
                                                      Visibility="{Binding IsDirty, Converter={StaticResource ShowIf}}" ToolTip="{Binding EditState}" />
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Latest.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Details}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding Details}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,1,0,0" ToolTip="{Binding Details}" />
                                                 <TextBlock Text="{Binding EditState}" TextWrapping="Wrap" FontSize="11" FontWeight="SemiBold"
                                                            Visibility="{Binding HasWarning, Converter={StaticResource ShowIf}}" />
                                             </StackPanel>
@@ -189,7 +203,7 @@
                                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                 <RowDefinition /><RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <DockPanel Margin="18,13">
+                            <DockPanel Margin="12,7">
                                 <Button x:Name="StartStepButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="StartStep_Click" IsEnabled="False"
                                         VerticalAlignment="Center" Margin="10,0,0,0">
                                     <StackPanel Orientation="Horizontal">
@@ -197,12 +211,12 @@
                                         <TextBlock x:Name="StartStepText" Text="Start from step" />
                                     </StackPanel>
                                 </Button>
-                                <StackPanel>
-                                    <TextBlock x:Name="StepNameText" Text="Select a job step" Style="{StaticResource Heading}" />
-                                    <TextBlock x:Name="StepContextText" Style="{StaticResource Meta}" Margin="0,4,0,0" />
-                                </StackPanel>
+                                <WrapPanel VerticalAlignment="Center">
+                                    <TextBlock x:Name="StepNameText" Text="Select a job step" Style="{StaticResource Heading}" Margin="0,0,10,0" />
+                                    <TextBlock x:Name="StepContextText" Style="{StaticResource Meta}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                </WrapPanel>
                             </DockPanel>
-                            <Border x:Name="StepFlow" Grid.Row="1" Padding="18,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Visibility="Collapsed">
+                            <Border x:Name="StepFlow" Grid.Row="1" Padding="12,5" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Visibility="Collapsed">
                                 <WrapPanel>
                                     <StackPanel Orientation="Horizontal">
                                         <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Check}" Fill="{DynamicResource AxialThemeStatusSuccessBrush}" />
@@ -217,9 +231,9 @@
                                     </StackPanel>
                                 </WrapPanel>
                             </Border>
-                            <Border Grid.Row="2" BorderThickness="0,1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Padding="18,4,12,4">
+                            <Border Grid.Row="2" BorderThickness="0,1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Padding="12,2,7,2">
                                 <DockPanel>
-                                    <Button x:Name="FormatButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="Format_Click" IsEnabled="False"
+                                    <Button x:Name="FormatButton" DockPanel.Dock="Right" Visibility="Collapsed" Style="{StaticResource Quiet}" Click="Format_Click" IsEnabled="False"
                                             ToolTip="Format selected or entire SQL command (Ctrl+Shift+F). Changes remain a draft.">
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="M1,2 H15 M6,6 H15 M6,10 H12 M1,14 H15 M1,6 L3,8 1,10" /><TextBlock Text="Format SQL" /></StackPanel>
                                     </Button>
@@ -234,11 +248,11 @@
                                 </DockPanel>
                             </Border>
                             <avalonedit:TextEditor x:Name="CommandEditor" Grid.Row="3" Style="{StaticResource AxialSqlEditorStyle}"
-                                                   BorderThickness="0" Padding="10,12" IsReadOnly="True" ShowLineNumbers="True"
+                                                   BorderThickness="0" Padding="8,7" IsReadOnly="True" ShowLineNumbers="True"
                                                    PreviewMouseWheel="Editor_PreviewMouseWheel" AutomationProperties.Name="Job step command" />
                             <TextBlock x:Name="EditorEmptyText" Grid.Row="3" Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Text="Loading job steps..." Margin="20" TextWrapping="Wrap"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            <Border x:Name="EditorFooter" Grid.Row="4" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                            <Border x:Name="EditorFooter" Grid.Row="4" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="12,5">
                                 <DockPanel>
                                     <StackPanel x:Name="EditorActions" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                                         <Button x:Name="DiscardButton" Content="Discard" Style="{StaticResource Action}" Click="Discard_Click"
@@ -278,13 +292,13 @@
                             <TextBlock Text="Execution history" />
                         </StackPanel>
                     </TabItem.Header>
-                    <Grid>
+                    <Grid TextElement.Foreground="{DynamicResource AxialThemeForegroundBrush}">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="288" MinWidth="258" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="510" />
+                            <ColumnDefinition Width="268" MinWidth="258" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="510" />
                         </Grid.ColumnDefinitions>
                         <DockPanel Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-                            <DockPanel DockPanel.Dock="Top" Margin="16,13">
-                                <ComboBox x:Name="OutcomeFilter" DockPanel.Dock="Right" MinWidth="125" Height="30" SelectedIndex="0"
+                            <DockPanel DockPanel.Dock="Top" Margin="10,7">
+                                <ComboBox x:Name="OutcomeFilter" DockPanel.Dock="Right" MinWidth="125" MinHeight="27" SelectedIndex="0"
                                           SelectionChanged="OutcomeFilter_Changed" AutomationProperties.Name="Filter completed runs by outcome">
                                     <ComboBoxItem Content="All outcomes" />
                                     <ComboBoxItem Content="Succeeded" Tag="1" />
@@ -337,7 +351,7 @@
                                         <GroupStyle>
                                             <GroupStyle.HeaderTemplate>
                                                 <DataTemplate>
-                                                    <TextBlock Style="{StaticResource Meta}" Text="{Binding Name}" FontWeight="SemiBold" Margin="17,10,0,5" />
+                                                    <TextBlock Style="{StaticResource Meta}" Text="{Binding Name}" FontWeight="SemiBold" Margin="13,7,0,3" />
                                                 </DataTemplate>
                                             </GroupStyle.HeaderTemplate>
                                         </GroupStyle>
@@ -349,12 +363,12 @@
                         </DockPanel>
                         <GridSplitter Grid.Column="1" Style="{StaticResource SidebarSplitter}" />
 
-                        <Grid Grid.Column="2" Margin="18,12,18,10">
+                        <Grid Grid.Column="2" Margin="12,7,12,6">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition />
                             </Grid.RowDefinitions>
-                            <DockPanel Margin="0,0,0,12">
+                            <DockPanel Margin="0,0,0,7">
                                 <Button x:Name="OpenStepButton" DockPanel.Dock="Right" Click="OpenStep_Click" VerticalAlignment="Center"
                                         Style="{StaticResource Action}" Visibility="Collapsed" Margin="8,0,0,0">
                                     <StackPanel Orientation="Horizontal">
@@ -380,7 +394,7 @@
                                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource AxialThemeStatusWarningBrush}" />
                             <DataGrid x:Name="HistoryEntriesGrid" Grid.Row="2" Style="{StaticResource DetailTable}" MaxHeight="200"
                                       SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="HistoryEntry_SelectionChanged"
-                                      Visibility="Collapsed" CanUserSortColumns="False" ColumnHeaderHeight="32" RowHeight="37" CanUserResizeRows="False"
+                                      Visibility="Collapsed" CanUserSortColumns="False" ColumnHeaderHeight="28" MinRowHeight="28" CanUserResizeRows="False"
                                       HorizontalGridLinesBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}"
                                       AutomationProperties.Name="Steps and attempts for the selected execution">
                                 <DataGrid.Resources>
@@ -459,7 +473,7 @@
                                     </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <Border Grid.Row="3" x:Name="MessageTabs" Visibility="Collapsed" Margin="0,9,0,0" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1">
+                            <Border Grid.Row="3" x:Name="MessageTabs" Visibility="Collapsed" Margin="0,5,0,0" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1">
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="CopyMessage_Click" VerticalAlignment="Center" ToolTip="Copy the message and SQL error details">
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource Copy}" /><TextBlock Text="Copy" /></StackPanel>
@@ -470,11 +484,11 @@
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
-                            <Border Grid.Row="4" Margin="0,9,0,0" Padding="7,3" HorizontalAlignment="Left" CornerRadius="3"
+                            <Border Grid.Row="4" Margin="0,5,0,0" Padding="7,3" HorizontalAlignment="Left" CornerRadius="3"
                                     Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Visibility="{Binding Visibility, ElementName=HistoryContextText}">
                                 <TextBlock x:Name="HistoryContextText" FontWeight="SemiBold" FontSize="12" Visibility="Collapsed" />
                             </Border>
-                            <TextBox x:Name="HistoryMessageText" Grid.Row="5" IsReadOnly="True" TextWrapping="Wrap" Padding="0,9" BorderThickness="0"
+                            <TextBox x:Name="HistoryMessageText" Grid.Row="5" IsReadOnly="True" TextWrapping="Wrap" Padding="4,5" BorderThickness="0"
                                      Background="{DynamicResource AxialThemeInputBackgroundBrush}" Foreground="{DynamicResource AxialThemeInputForegroundBrush}"
                                      FontFamily="Consolas" FontSize="14" Text="Select a run to load its steps and messages."
                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Execution message" />
@@ -489,17 +503,18 @@
                             <TextBlock Text="Job details" />
                         </StackPanel>
                     </TabItem.Header>
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="18,16">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Foreground="{DynamicResource AxialThemeForegroundBrush}" Padding="12,10">
                         <StackPanel>
-                            <TextBlock Text="Job properties" Style="{StaticResource Heading}" Margin="0,0,0,12" />
+                            <TextBlock Text="Job properties" Style="{StaticResource Heading}" Margin="0,0,0,7" />
                             <Border BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" CornerRadius="4">
                                 <Grid>
                                     <Grid.Resources>
                                         <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Meta}">
-                                            <Setter Property="Margin" Value="14,10" />
+                                            <Setter Property="Margin" Value="10,6" />
                                         </Style>
                                         <Style TargetType="TextBlock" BasedOn="{StaticResource DetailValue}">
-                                            <Setter Property="Margin" Value="8,10" />
+                                            <Setter Property="Margin" Value="8,6" />
                                         </Style>
                                     </Grid.Resources>
                                     <Grid.ColumnDefinitions>
@@ -527,12 +542,12 @@
                                     </StackPanel>
                                 </Grid>
                             </Border>
-                            <WrapPanel Margin="0,22,0,10">
+                            <WrapPanel Margin="0,14,0,7">
                                 <TextBlock Text="Schedules" Style="{StaticResource Heading}" Margin="0,0,12,0" />
                                 <TextBlock x:Name="ScheduleStatusText" Style="{StaticResource Meta}" Text="Loading schedules..." TextWrapping="Wrap" />
                             </WrapPanel>
                             <DataGrid x:Name="SchedulesGrid" Style="{StaticResource DetailTable}" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}"
-                                      MaxHeight="360" MinHeight="65" MinRowHeight="36" ColumnHeaderHeight="32" AutomationProperties.Name="Job schedules">
+                                      MaxHeight="360" MinHeight="58" MinRowHeight="28" ColumnHeaderHeight="28" AutomationProperties.Name="Job schedules">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Schedule" Binding="{Binding Name}" Width="190" ElementStyle="{StaticResource DetailValue}" />
                                     <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="85" ElementStyle="{StaticResource DetailValue}" />
@@ -540,13 +555,11 @@
                                     <DataGridTextColumn Header="Next run" Binding="{Binding NextRun}" Width="170" ElementStyle="{StaticResource DetailValue}" />
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <TextBlock x:Name="ScheduleNoteText" Margin="0,9,0,0" Style="{StaticResource Meta}" TextWrapping="Wrap" />
+                            <TextBlock x:Name="ScheduleNoteText" Margin="0,5,0,0" Style="{StaticResource Meta}" TextWrapping="Wrap" />
                         </StackPanel>
                     </ScrollViewer>
                 </TabItem>
             </TabControl>
-            <TextBlock x:Name="RefreshText" Grid.Row="2" HorizontalAlignment="Right" VerticalAlignment="Top" Style="{StaticResource Meta}"
-                       Margin="0,13,18,0" Text="Loading job information..." />
         </Grid>
     </ScrollViewer>
 </UserControl>
