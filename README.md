@@ -10,7 +10,7 @@ Axial SQL Tools is made available under the Apache License 2.0 together with an 
 
 If the extension helps streamline your SSMS workflow, please consider giving the repository a :star: star. Stars help other SQL Server users discover the project and show support for the contributors who keep it moving forward.
 
-<img width="593" height="473" alt="image" src="https://github.com/user-attachments/assets/a1b819d8-c2a6-4d7b-988a-0e9984a75be7" />
+<img width="589" height="514" alt="image" src="https://github.com/user-attachments/assets/8a568cbf-22e0-4991-a391-9b3d7e47ce0b" />
 
 ## Main Features - (see Wiki for more details)
 
@@ -32,7 +32,7 @@ Immediately identify open transactions and clearly see when Always Encrypted is 
   
 - [**Export Grid to Excel**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-Grid-To-Excel): Quickly export results from the grid view directly into Excel file.
   
-- [**Export Grid to Email**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-Grid-to-Email): Similar to the previous feature, but with the added ability to send the file via email directly from SSMS.
+- [**Export Grid to Email**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-Grid-to-Email): Choose result sets, preview the formatted message and send via SMTP or Database Mail. Attach Excel, CSV or ZIP files, or include tables directly in the message. By default each inline table shows up to 20 rows and the workbook contains all rows from the selected results. SQL text is opt-in for each email.
   
 - [**Export Grid as Temp Table**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Export-grid-results-as-a-temp-table): Convert the grid result(s) into temp table with insert statements.
   
@@ -46,7 +46,7 @@ Immediately identify open transactions and clearly see when Always Encrypted is 
   
 - **Sort Selected Text**: Sort comma-separated text. The result is horizontal by default. Hold Shift for a vertical list.
 
-- [**Server Health Dashboard**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Server-Health-Dashboard): A quick overview of the server's most important metrics.
+- [**Server Health Dashboard**](docs/ServerHealth.md) helps investigate blocking, waits, storage, availability groups, Agent jobs and backup coverage from Object Explorer.
 
 - [**AG Health Dashboard**](docs/distributed-ag-health-dashboard.md): Monitor regular and distributed availability groups from Object Explorer, with local database health, send/redo queues, and separate replica and AG visibility details.
 
@@ -58,7 +58,7 @@ Immediately identify open transactions and clearly see when Always Encrypted is 
 
 - [**Sync to GitHub**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Sync-to-GitHub): Rudimentary, low effort, manually triggered source control.
 
-- [**Export Grid to Pivot Table**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Pivot-Grid): A basic Pitot Table functionality to alculate statistics, and explore totals in a separate SSMS tab using the free NReco.PivotData engine.
+- [**Export Grid to Pivot Table**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Pivot-Grid) opens an SSMS result grid in a separate tab for analysis with NReco.PivotData. Expand subtotals, compare measures across groups, inspect underlying rows and export the visible pivot to Excel or CSV. [User guide](docs/Pivot-Grid.md).
 
 - [**Copy Column Names from Grid**](https://github.com/Axial-SQL/AxialSqlTools/wiki/Copy-Column-Names-from-Grid): Quickly copy the column names from the results grid to the clipboard.
   

@@ -6,12 +6,15 @@ using Microsoft.VisualStudio.Shell.Interop;
 using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -30,13 +33,15 @@ namespace AxialSqlTools.JobQuickView
         private readonly ObservableCollection<StepDraft> drafts = new ObservableCollection<StepDraft>();
         private JobQuickViewSnapshot snapshot;
         private StepDraft selectedDraft;
-        private HistoryRow selectedHistory;
-        private HistoryRow[] historyRows = Array.Empty<HistoryRow>();
-        private JobQuickViewHistoryRun loadedHistory;
-        private CancellationTokenSource historyDetailsCancellation;
-        private long historyDetailsVersion;
-        private bool historyDetailsLoading;
-        private bool applyingHistory;
+        private readonly ListCollectionView stepView;
+        private readonly DispatcherTimer activityTimer;
+        private readonly Stopwatch activitySampleAge = Stopwatch.StartNew();
+        private readonly Stopwatch activityPollAge = Stopwatch.StartNew();
+        private CancellationTokenSource executionRefreshCancellation;
+        private long executionRefreshVersion;
+        private bool executionRefreshing;
+        private bool activityStale;
+        private string activityRefreshError;
         private bool loaded;
         private bool closed;
         private bool refreshing;
@@ -50,6 +55,14 @@ namespace AxialSqlTools.JobQuickView
         internal string Caption { get; private set; }
         internal string JobName => snapshot?.Name ?? requestedJobName;
         internal event EventHandler CaptionChanged;
+
+        // WPF event handlers start work on the UI thread. Let the shell observe the
+        // returned tasks, including exceptions raised outside the database calls.
+        private static void RunUiTask(Func<Task> operation)
+            => operation().FileAndForget("AxialSqlTools/QuickManage/Action");
+
+        private bool CanStartJob => !closed && snapshot != null && !busy && !refreshing &&
+            !activityStale && snapshot.IsRunning == false && snapshot.ExecutionStatus == "Idle";
 
         private void SetCaption(string value)
         {
@@ -68,7 +81,19 @@ namespace AxialSqlTools.JobQuickView
             JobNameText.Text = requestedJobName;
             ServerText.Text = this.serverName;
             SetCaption(requestedJobName + " - Quick Manage");
-            StepsList.ItemsSource = drafts;
+            stepView = new ListCollectionView(drafts)
+            {
+                Filter = item => JobQuickViewPresentation.MatchesStep(((StepDraft)item).Latest, StepSearch.Text)
+            };
+            StepsList.ItemsSource = stepView;
+            completedView = new ListCollectionView(executionHistory.Rows) { Filter = ShowCompleted };
+            completedView.GroupDescriptions.Add(new PropertyGroupDescription(nameof(JobQuickViewExecutionRow.DayLabel)));
+            HistoryList.ItemsSource = completedView;
+            activityTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+            {
+                Interval = TimeSpan.FromSeconds(1)
+            };
+            activityTimer.Tick += ActivityTimer_Tick;
             CommandEditor.Options.ConvertTabsToSpaces = false;
             CommandEditor.Options.IndentationSize = 4;
             CommandEditor.TextArea.Caret.PositionChanged += Caret_PositionChanged;
@@ -78,18 +103,166 @@ namespace AxialSqlTools.JobQuickView
             theme = new ToolWindowThemeController(this, ApplyTheme);
         }
 
-        private async void Window_Loaded(object sender, RoutedEventArgs e)
+        private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            if (loaded || closed) return;
+            ThreadHelper.ThrowIfNotOnUIThread();
+            if (closed) return;
+            UpdateActivityTimer();
+            if (loaded) return;
             loaded = true;
             JobCommandEditorSupport.ApplyHostEditorFont(CommandEditor);
-            await RefreshAsync();
+            RunUiTask(RefreshAsync);
+        }
+
+        private void Window_Unloaded(object sender, RoutedEventArgs e)
+        {
+            activityTimer?.Stop();
+            CancelExecutionRefresh();
+        }
+
+        private void Window_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            UpdateActivityTimer();
+        }
+
+        private void UpdateActivityTimer()
+        {
+            if (activityTimer == null) return;
+            if (!closed && IsLoaded && IsVisible)
+                activityTimer.Start();
+            else
+            {
+                activityTimer.Stop();
+                CancelExecutionRefresh();
+            }
+        }
+
+        private void ActivityTimer_Tick(object sender, EventArgs e)
+        {
+            if (closed || !IsLoaded || !IsVisible) return;
+            if (!activityStale && executionHistory.ActiveRun != null)
+            {
+                executionHistory.ActiveRun.UpdateElapsed(activitySampleAge.Elapsed);
+                if (selectedHistory?.IsActive == true) UpdateActiveHistoryDetails();
+            }
+            if (snapshot != null && !busy && !refreshing && !executionRefreshing
+                && activityPollAge.Elapsed >= TimeSpan.FromSeconds(5))
+                RunUiTask(RefreshExecutionAsync);
+        }
+
+        private async Task RefreshExecutionAsync()
+        {
+            if (closed || snapshot == null || busy || refreshing || executionRefreshing) return;
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            executionRefreshCancellation = cancellation;
+            executionRefreshing = true;
+            long version = ++executionRefreshVersion;
+            try
+            {
+                var result = await service.LoadExecutionAsync(snapshot.JobId, cancellation.Token);
+                if (closed || cancellation.IsCancellationRequested || version != executionRefreshVersion) return;
+                // Background updates touch execution state only, never step drafts or schedules.
+                PreserveExecutionHistory(result);
+                snapshot.IsEnabled = result.IsEnabled;
+                snapshot.IsRunning = result.IsRunning;
+                snapshot.ExecutionStatus = result.ExecutionStatus;
+                snapshot.RunningSince = result.RunningSince;
+                snapshot.RunningDuration = result.RunningDuration;
+                snapshot.AgentSessionId = result.AgentSessionId;
+                snapshot.LastCompletedHistoryId = result.LastCompletedHistoryId;
+                snapshot.ExecutionServer = result.ExecutionServer;
+                snapshot.ServerNow = result.ServerNow;
+                snapshot.ActivityStartedAt = result.ActivityStartedAt;
+                snapshot.ActivityStoppedAt = result.ActivityStoppedAt;
+                snapshot.LastRunStarted = result.LastRunStarted;
+                snapshot.LastRunDuration = result.LastRunDuration;
+                snapshot.LastRunOutcome = result.LastRunOutcome;
+                snapshot.NextRun = result.NextRun;
+                snapshot.History = result.History;
+                snapshot.HistoryLoaded = result.HistoryLoaded;
+                snapshot.HistoryNote = result.HistoryNote;
+                snapshot.ActivityWarning = result.ActivityWarning;
+                ApplyActivityState(result);
+                bool completedSelection = ApplyHistory(snapshot);
+                ApplyExecutionSummary(snapshot);
+                RefreshText.Text = SampleTime(result);
+                RefreshText.ToolTip = result.ActivityWarning;
+                UpdateActions();
+                // The user already selected this execution while it was running. Once its
+                // summary appears, load its final details once; other selections stay untouched.
+                if (completedSelection) await LoadSelectedHistoryAsync();
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                if (!closed && !cancellation.IsCancellationRequested && version == executionRefreshVersion)
+                {
+                    MarkActivityStale(ex.Message);
+                    RefreshText.Text = "Live status unavailable";
+                    RefreshText.ToolTip = ex.Message;
+                    UpdateActions();
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(executionRefreshCancellation, cancellation))
+                {
+                    executionRefreshCancellation = null;
+                    executionRefreshing = false;
+                    activityPollAge.Restart();
+                }
+                cancellation.Dispose();
+            }
+        }
+
+        private void CancelExecutionRefresh()
+        {
+            executionRefreshVersion++;
+            executionRefreshCancellation?.Cancel();
+            executionRefreshCancellation = null;
+            executionRefreshing = false;
+        }
+
+        private void PreserveExecutionHistory(JobQuickViewSnapshot result)
+        {
+            if (!result.HistoryLoaded && snapshot != null)
+            {
+                result.History = snapshot.History;
+                result.HistoryNote = snapshot.HistoryNote;
+                result.LastRunStarted = snapshot.LastRunStarted;
+                result.LastRunDuration = snapshot.LastRunDuration;
+                result.LastRunOutcome = snapshot.LastRunOutcome;
+            }
+        }
+
+        private void ApplyActivityState(JobQuickViewSnapshot result)
+        {
+            activityStale = !result.IsRunning.HasValue;
+            activityRefreshError = activityStale ? "Current execution status is unavailable" : null;
+            activitySampleAge.Restart();
+            activityPollAge.Restart();
+        }
+
+        private void MarkActivityStale(string error)
+        {
+            activityStale = true;
+            activityRefreshError = "Live status update failed";
+            executionHistory.MarkActivityStale();
+            RunningText.Text = "Status unavailable";
+            RunningText.ToolTip = error;
+            RunningSpinner.Tag = false;
+            RunningTime.Visibility = Visibility.Collapsed;
+            ApplyStatusBadges();
+            if (snapshot != null) UpdateHistoryStatus(snapshot);
+            if (selectedHistory?.IsActive == true) UpdateActiveHistoryDetails();
         }
 
         private async Task<bool> RefreshAsync()
         {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             if (closed || busy || refreshing) return false;
             refreshing = true;
+            CancelExecutionRefresh();
             if (historyDetailsLoading) ResetHistoryDetails(selectedHistory);
             CancelHistoryDetails();
             RefreshText.Text = snapshot == null ? "Loading job information..." : "Refreshing...";
@@ -103,7 +276,8 @@ namespace AxialSqlTools.JobQuickView
                 ApplySnapshot(result);
                 if (selectedHistory != null) await LoadSelectedHistoryAsync();
                 if (closed) return false;
-                RefreshText.Text = "Updated " + DateTime.Now.ToString("T", CultureInfo.CurrentCulture);
+                RefreshText.Text = SampleTime(result);
+                RefreshText.ToolTip = result.ActivityWarning;
                 if (!string.IsNullOrWhiteSpace(result.ActivityWarning))
                 {
                     ShowMessage(result.ActivityWarning, false);
@@ -120,12 +294,13 @@ namespace AxialSqlTools.JobQuickView
                 if (!closed)
                 {
                     RefreshText.Text = "Refresh failed";
+                    MarkActivityStale(ex.Message);
                     ShowMessage("Could not refresh this job. " + ex.Message +
                         (snapshot == null ? " Use Refresh to retry." : " Displayed information may be out of date; drafts are preserved."), true);
                     if (snapshot == null)
                     {
                         ScheduleStatusText.Text = "Schedules could not be loaded. Use Refresh to retry.";
-                        HistoryStatusText.Text = "Execution history unavailable";
+                        HistoryStatusText.Text = string.Empty;
                         HistoryEmptyText.Text = "Execution history could not be loaded. Use Refresh to retry.";
                         LastRunSummaryText.Text = "Unavailable";
                         NextRunText.Text = "Unavailable";
@@ -140,31 +315,28 @@ namespace AxialSqlTools.JobQuickView
             finally
             {
                 refreshing = false;
+                activityPollAge.Restart();
                 if (!closed) UpdateActions();
             }
         }
 
         private void ApplySnapshot(JobQuickViewSnapshot result)
         {
-            if (!result.HistoryLoaded && snapshot != null)
-            {
-                // A failed history query keeps the previously displayed list available.
-                result.History = snapshot.History;
-                result.HistoryNote = snapshot.HistoryNote;
-            }
+            PreserveExecutionHistory(result);
             snapshot = result;
+            ApplyActivityState(result);
             JobNameText.Text = result.Name;
             JobNameText.ToolTip = result.Name;
-            ServerText.Text = serverName + "  |  Owner: " + EmptyValue(result.Owner);
-            ApplyExecutionSummary(result);
-            JobDetailsGrid.ItemsSource = new[]
-            {
-                new DetailRow("Description", EmptyValue(result.Description, "No description.")),
-                new DetailRow("Category", EmptyValue(result.Category)),
-                new DetailRow("Created", ServerDate(result.CreatedAt)),
-                new DetailRow("Modified", ServerDate(result.ModifiedAt)),
-                new DetailRow("Job ID", result.JobId.ToString())
-            };
+            OwnerText.Text = "Owner  " + EmptyValue(result.Owner);
+            DetailsServer.Text = serverName;
+            DetailsOwner.Text = EmptyValue(result.Owner);
+            DescriptionText.Text = EmptyValue(result.Description, "No description.");
+            CategoryText.Text = EmptyValue(result.Category);
+            CreatedText.Text = ServerDate(result.CreatedAt);
+            ModifiedText.Text = ServerDate(result.ModifiedAt);
+            JobIdText.Text = result.JobId.ToString();
+            var initial = result.Steps.FirstOrDefault(step => step.StepId == result.StartStepId);
+            InitialStepText.Text = initial == null ? "Not available" : initial.StepId + ". " + initial.Name;
             ScheduleStatusText.Text = !result.SchedulesLoaded ? "Schedules could not be loaded. Use Refresh to retry." :
                 result.Schedules.Count == 0 ? "No schedules attached. This job can be started manually." :
                 result.Schedules.Count(s => s.IsEnabled) + " enabled / " + result.Schedules.Count + " total";
@@ -173,10 +345,12 @@ namespace AxialSqlTools.JobQuickView
                 Name = schedule.Name,
                 Status = schedule.IsEnabled ? "Enabled" : "Disabled",
                 Description = EmptyValue(schedule.Description),
-                NextRun = ServerDate(schedule.NextRun, schedule.IsEnabled ? "No scheduled time" : "Schedule disabled")
+                NextRun = !schedule.IsEnabled ? "Schedule disabled" :
+                    JobQuickViewPresentation.ServerTime(schedule.NextRun, result.ServerNow, "No scheduled time")
             }).ToList();
             ScheduleNoteText.Text = JobQuickViewSnapshot.NextRunNote;
             ApplyHistory(result);
+            ApplyExecutionSummary(result);
 
             // Keep the original server command as the concurrency baseline for every draft.
             // A server refresh may update clean documents, but never replaces unsaved work.
@@ -212,177 +386,79 @@ namespace AxialSqlTools.JobQuickView
                     drafts.Clear();
                     foreach (var draft in next) drafts.Add(draft);
                 }
-                StepsList.SelectedItem = previousSelection != null && drafts.Contains(previousSelection)
-                    ? previousSelection : drafts.FirstOrDefault(d => d.Original.StepId == result.StartStepId) ?? drafts.FirstOrDefault();
+                stepView.Refresh();
+                SelectVisibleStep(previousSelection);
             }
             finally { applyingSnapshot = false; }
+            StepsCountText.Text = result.Steps.Count.ToString(CultureInfo.CurrentCulture);
             SelectDraft(StepsList.SelectedItem as StepDraft);
-            StepsCountText.Text = "JOB STEPS (" + result.Steps.Count + ")";
-            UpdateActions();
         }
+
+        private static string SampleTime(JobQuickViewSnapshot result)
+            => result.ServerNow.HasValue
+                ? "Updated " + result.ServerNow.Value.ToString("HH:mm:ss", CultureInfo.InvariantCulture) + "  ·  Server time"
+                : "Checked " + DateTime.Now.ToString("T", CultureInfo.CurrentCulture) + "  ·  Local time";
 
         private void ApplyExecutionSummary(JobQuickViewSnapshot result)
         {
             EnabledText.Text = result.IsEnabled ? "Enabled" : "Disabled";
-            RunningText.Text = EmptyValue(result.ExecutionStatus, "Status unknown");
+            RunningText.Text = activityStale ? "Status unknown" : EmptyValue(result.ExecutionStatus, "Status unknown");
             RunningText.ToolTip = result.RunningSince.HasValue ? "Started " + ServerDate(result.RunningSince) + " (server local time)" : null;
+            RunningSpinner.Tag = result.IsRunning == true && !activityStale;
             ApplyStatusBadges();
-            LastRunSummaryText.Text = EmptyValue(result.LastRunOutcome, "No recorded execution");
+
+            // During Completing the final row may already exist in msdb. Use the reconciled
+            // list so Last run always opens the same execution as the newest timeline mark.
+            bool pending = JobQuickViewPresentation.HasPendingSummary(result);
+            var latest = pending ? null : recentRows.LastOrDefault()?.Item;
+            bool useFallback = pending || result.History.Count == 0;
+            if (pending) LastRunButton.ToolTip = "Waiting for SQL Server Agent to record the execution summary.";
+            string outcome = latest?.Outcome ?? (useFallback ? result.LastRunOutcome : null);
+            DateTime? started = latest?.StartedAt ?? (useFallback ? result.LastRunStarted : null);
+            var duration = latest?.Duration ?? (useFallback ? result.LastRunDuration : null);
+            LastRunMark.DataContext = pending ? null : recentRows.LastOrDefault();
+            LastRunMark.Visibility = latest == null ? Visibility.Collapsed : Visibility.Visible;
+            LastRunSummaryText.Text = EmptyValue(outcome, result.HistoryLoaded ? "No history" : "Unavailable");
             LastRunSummaryText.SetResourceReference(TextBlock.ForegroundProperty,
-                string.Equals(result.LastRunOutcome, "Failed", StringComparison.OrdinalIgnoreCase)
-                    ? "AxialThemeStatusErrorBrush" : "AxialThemeForegroundBrush");
-            LastRunDetailText.Text = result.LastRunStarted.HasValue
-                ? ServerDate(result.LastRunStarted) + (result.LastRunDuration.HasValue ? "  |  " + Duration(result.LastRunDuration) : string.Empty)
-                : result.HistoryLoaded ? "No completed job history is available" : "Execution details could not be loaded";
-            NextRunText.Text = !result.IsEnabled ? "Job disabled" : ServerDate(result.NextRun, "No scheduled time");
-            NextRunText.ToolTip = NextRunText.Text + "\n" + (!result.IsEnabled
+                outcome == "Failed" ? "QuickManageRedForegroundBrush" : outcome == "Succeeded"
+                    ? "QuickManageGreenForegroundBrush" : "QuickManageMutedBrush");
+            LastRunDetailText.Text = JobQuickViewPresentation.ServerTime(started, result.ServerNow, string.Empty) +
+                (duration.HasValue ? "   |   " + JobQuickViewPresentation.Duration(duration) : string.Empty);
+            NextRunText.Text = !result.IsEnabled ? "Job disabled" :
+                JobQuickViewPresentation.ServerTime(result.NextRun, result.ServerNow, "No scheduled time");
+            NextRunText.ToolTip = NextRunText.Text + Environment.NewLine + (!result.IsEnabled
                 ? "Enable the job to allow scheduled runs" : JobQuickViewSnapshot.NextRunNote);
         }
 
-        private void UpdateHistoryStatus(JobQuickViewSnapshot result)
+        private void SelectVisibleStep(StepDraft preferred)
         {
-            string currentStatus = "Current status: " + EmptyValue(result.ExecutionStatus, "Unknown") +
-                (result.RunningSince.HasValue ? " (started " + HistoryDate(result.RunningSince) + ")" : string.Empty);
-            HistoryStatusText.Text = result.HistoryLoaded
-                ? result.History.Count + (result.History.Count == 1 ? " run" : " runs") + "  |  " + currentStatus
-                : currentStatus + "  |  History refresh failed";
+            var visible = stepView.Cast<StepDraft>();
+            StepsList.SelectedItem = preferred != null && stepView.Contains(preferred) ? preferred :
+                visible.FirstOrDefault(d => d.IsStartingStep) ?? visible.FirstOrDefault();
         }
 
-        private void ApplyHistory(JobQuickViewSnapshot result)
+        private void StepSearch_Changed(object sender, TextChangedEventArgs e)
         {
-            UpdateHistoryStatus(result);
-            if (!result.HistoryLoaded)
-            {
-                HistoryNoteText.Text = historyRows.Length == 0
-                    ? "Execution summaries could not be loaded. Use Refresh to retry."
-                    : "Showing previously loaded executions. Use Refresh to retry.";
-                HistoryEmptyText.Text = "Execution summaries could not be loaded. Use Refresh to retry.";
-                HistoryEmptyText.Visibility = historyRows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-                return;
-            }
-
-            int? selectedId = selectedHistory?.Item.InstanceId;
-            CancelHistoryDetails();
-            historyRows = result.History.Select(run => new HistoryRow(run)).ToArray();
-            var selection = historyRows.FirstOrDefault(row => row.Item.InstanceId == selectedId);
-            applyingHistory = true;
+            if (stepView == null || closed || applyingSnapshot) return;
+            applyingSnapshot = true;
             try
             {
-                HistoryList.ItemsSource = historyRows;
-                HistoryList.SelectedItem = selection;
-                selectedHistory = selection;
+                stepView.Refresh();
+                SelectVisibleStep(selectedDraft);
             }
-            finally { applyingHistory = false; }
-            // Preserve selection without auto-selecting a run. RefreshAsync reloads selected details.
-            if (selection == null || loadedHistory?.InstanceId != selection.Item.InstanceId)
-                ResetHistoryDetails(selection);
-            HistoryEmptyText.Text = "No retained executions. This job may not have run, or its history was purged.";
-            HistoryEmptyText.Visibility = historyRows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            HistoryNoteText.Text = EmptyValue(result.HistoryNote,
-                "Select an execution to load its steps and messages. Times use the SQL Server's local time.");
-            UpdateActions();
+            finally { applyingSnapshot = false; }
+            SelectDraft(StepsList.SelectedItem as StepDraft);
         }
 
-        private async void History_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private void ClearSearch_Click(object sender, RoutedEventArgs e) => StepSearch.Clear();
+
+        private void StepSearch_KeyDown(object sender, KeyEventArgs e)
         {
-            if (closed || applyingHistory) return;
-            selectedHistory = HistoryList.SelectedItem as HistoryRow;
-            await LoadSelectedHistoryAsync();
+            if (e.Key == Key.Escape) StepSearch.Clear();
+            else if (e.Key == Key.Enter && selectedDraft != null) CommandEditor.Focus();
+            else return;
+            e.Handled = true;
         }
-
-        private async void HistoryDetailsRetry_Click(object sender, RoutedEventArgs e)
-        {
-            await LoadSelectedHistoryAsync();
-        }
-
-        private async Task LoadSelectedHistoryAsync()
-        {
-            if (closed) return;
-            CancelHistoryDetails();
-            var selection = selectedHistory;
-            ResetHistoryDetails(selection);
-            UpdateActions();
-            if (closed || snapshot == null || selection == null) return;
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
-            historyDetailsCancellation = cancellation;
-            long version = historyDetailsVersion;
-            historyDetailsLoading = true;
-            HistoryMessageText.Text = string.Empty;
-            HistorySelectionNoteText.Text = "Loading steps and messages...";
-            HistorySelectionNoteText.Visibility = Visibility.Visible;
-            UpdateActions();
-            try
-            {
-                var run = await service.LoadHistoryDetailsAsync(snapshot.JobId, selection.Item.InstanceId, cancellation.Token);
-                if (closed || cancellation.IsCancellationRequested || version != historyDetailsVersion
-                    || selectedHistory?.Item.InstanceId != run.InstanceId) return;
-                loadedHistory = run;
-                HistoryEntriesGrid.ItemsSource = new[] { new HistoryRow(run) }
-                    .Concat(run.Steps.Select(step => new HistoryRow(step))).ToArray();
-                HistorySelectionNoteText.Text = run.Note ?? string.Empty;
-                HistorySelectionNoteText.Visibility = string.IsNullOrWhiteSpace(run.Note) ? Visibility.Collapsed : Visibility.Visible;
-                HistoryEntriesGrid.SelectedIndex = 0;
-            }
-            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
-            catch (Exception ex)
-            {
-                if (!closed && !cancellation.IsCancellationRequested && version == historyDetailsVersion)
-                {
-                    HistorySelectionNoteText.Text = "Details could not be loaded. Use the details button to retry. " + ex.Message;
-                    HistorySelectionNoteText.Visibility = Visibility.Visible;
-                }
-            }
-            finally
-            {
-                if (ReferenceEquals(historyDetailsCancellation, cancellation))
-                {
-                    historyDetailsCancellation = null;
-                    historyDetailsLoading = false;
-                    if (!closed) UpdateActions();
-                }
-                cancellation.Dispose();
-            }
-        }
-
-        private void CancelHistoryDetails()
-        {
-            historyDetailsVersion++;
-            historyDetailsCancellation?.Cancel();
-            historyDetailsCancellation = null;
-            historyDetailsLoading = false;
-        }
-
-        private void ResetHistoryDetails(HistoryRow selection)
-        {
-            loadedHistory = null;
-            HistoryEntriesGrid.ItemsSource = null;
-            HistoryTitleText.Text = selection == null ? "Select an execution" : selection.Title;
-            HistoryDetailText.Text = selection?.Summary ?? string.Empty;
-            HistoryContextText.Text = selection == null ? string.Empty : "Server: " + EmptyValue(selection.Item.Server, serverName);
-            HistoryContextText.Visibility = selection == null ? Visibility.Collapsed : Visibility.Visible;
-            HistorySelectionNoteText.Text = string.Empty;
-            HistorySelectionNoteText.Visibility = Visibility.Collapsed;
-            HistoryMessageText.Text = selection == null
-                ? "Select an execution on the left to load its steps and output messages."
-                : "Use Load details to retrieve this execution's steps and messages.";
-        }
-
-        private void HistoryEntry_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            var entry = HistoryEntriesGrid.SelectedItem as HistoryRow;
-            if (entry == null) return;
-            HistoryDetailText.Text = entry.EntryLabel + "  |  " + entry.Summary;
-            HistoryMessageText.Text = EmptyValue(entry.Item.Message, "No output message was recorded for this entry.");
-            HistoryContextText.Text = "Started " + HistoryDate(entry.Item.StartedAt) +
-                "  |  Server: " + EmptyValue(entry.Item.Server, serverName) +
-                (entry.Item.SqlMessageId != 0 || entry.Item.SqlSeverity != 0
-                    ? "  |  SQL message " + entry.Item.SqlMessageId + ", severity " + entry.Item.SqlSeverity : string.Empty);
-            HistoryContextText.Visibility = Visibility.Visible;
-            HistoryMessageText.ScrollToHome();
-        }
-
-        private static string HistoryDate(DateTime? value)
-            => value.HasValue ? value.Value.ToString("G", CultureInfo.CurrentCulture) : "Unknown start time";
 
         private void Steps_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
@@ -409,11 +485,14 @@ namespace AxialSqlTools.JobQuickView
             // The editor footer and step list observe the same draft, including format/undo/redo.
             EditorFooter.DataContext = draft;
             EditorEmptyText.Visibility = draft == null ? Visibility.Visible : Visibility.Collapsed;
-            EditorEmptyText.Text = snapshot == null ? "Loading job steps..." : "This job has no steps.";
+            EditorEmptyText.Text = snapshot == null ? "Loading job steps..." :
+                drafts.Count == 0 ? "This job has no steps." : "No matching steps. Clear the filter to see all steps.";
             StepNameText.Text = draft == null ? "Select a job step" : draft.DisplayName;
             StepContextText.Text = draft?.Details ?? string.Empty;
-            StepFlowText.Text = draft == null ? string.Empty : "On success: " + EmptyValue(draft.Latest.SuccessAction) +
-                "    |    On failure: " + EmptyValue(draft.Latest.FailureAction);
+            StepFlow.Visibility = draft == null ? Visibility.Collapsed : Visibility.Visible;
+            SuccessText.Text = EmptyValue(draft?.Latest.SuccessAction);
+            FailureText.Text = EmptyValue(draft?.Latest.FailureAction);
+            StartStepText.Text = draft == null ? "Start from step" : "Start from step " + draft.Latest.StepId;
             ApplyEditorTheme();
             UpdateActions();
         }
@@ -422,65 +501,150 @@ namespace AxialSqlTools.JobQuickView
         {
             if (closed || applyingSnapshot || stateUpdatePending) return;
             stateUpdatePending = true;
-            Dispatcher.BeginInvoke(new Action(() =>
+            RunUiTask(async () =>
             {
+                await Task.Yield();
                 stateUpdatePending = false;
                 if (!closed) UpdateActions();
-            }), DispatcherPriority.DataBind);
+            });
         }
 
         private void UpdateActions()
         {
             if (closed) return;
             bool canAct = snapshot != null && !busy && !refreshing;
-            StartButton.IsEnabled = canAct && snapshot.IsRunning == false;
-            StopButton.IsEnabled = canAct && snapshot.IsRunning == true;
-            EnabledButton.IsEnabled = canAct;
-            EnabledActionText.Text = snapshot?.IsEnabled == false ? "Enable job" : "Disable job";
-            EnabledIcon.SetResourceReference(System.Windows.Shapes.Path.DataProperty,
-                snapshot?.IsEnabled == false ? "EnableIconGeometry" : "DisableIconGeometry");
+            bool running = snapshot?.IsRunning == true;
+            StartActions.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
+            StopButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
+            StartButton.IsEnabled = CanStartJob;
+            StartMenuButton.IsEnabled = CanStartJob && snapshot.Steps.Any(step => step.StepUid != Guid.Empty);
+            StartStepButton.IsEnabled = CanStartJob && selectedDraft != null && !selectedDraft.IsRemoved &&
+                selectedDraft.Latest.StepUid != Guid.Empty;
+            StartStepButton.ToolTip = activityStale ? "Refresh to confirm the job is idle before starting it."
+                : running ? "Wait for the current execution to finish before starting another."
+                : selectedDraft == null
+                ? "Select a step to start the job from that point using its saved commands."
+                : selectedDraft.IsRemoved ? "This step was removed from the job. Refresh and select an existing step."
+                : "Start the job at step " + selectedDraft.DisplayName + ". Uses the commands saved on the server " +
+                    "and follows the job's configured success and failure actions.";
+            StopButton.IsEnabled = canAct && !activityStale && running;
+            EnabledButton.IsEnabled = canAct && !activityStale;
             RefreshButton.IsEnabled = !busy && !refreshing;
-            HistoryList.IsEnabled = !refreshing;
+            HistoryList.IsEnabled = RecentRuns.IsEnabled = ActiveRunButton.IsEnabled = OutcomeFilter.IsEnabled = !refreshing;
+            LastRunButton.IsEnabled = !refreshing && recentRows.Length > 0 && !JobQuickViewPresentation.HasPendingSummary(snapshot);
             HistoryDetailsRetryButton.IsEnabled = selectedHistory != null && !historyDetailsLoading && !refreshing;
-            HistoryDetailsRetryButton.Content = historyDetailsLoading ? "Loading..." : loadedHistory == null ? "Load / retry details" : "Reload details";
-            StepsList.IsEnabled = !busy;
+            UpdateOpenStep();
+            StepsList.IsEnabled = StepSearch.IsEnabled = ClearSearchButton.IsEnabled = !busy;
             CommandEditor.IsReadOnly = selectedDraft == null || busy;
             FormatButton.IsEnabled = !busy && !refreshing && selectedDraft?.Original.IsSql == true && !selectedDraft.IsRemoved;
             FindButton.IsEnabled = selectedDraft != null;
             // Child buttons bind to StepDraft.CanSave/IsDirty. Do not overwrite those bindings.
             EditorActions.IsEnabled = canAct;
             int dirtyCount = drafts.Count(d => d.IsDirty);
+            DirtyMarker.Visibility = dirtyCount == 0 ? Visibility.Collapsed : Visibility.Visible;
+            DirtyMarker.ToolTip = dirtyCount + " unsaved step(s)";
             SetCaption((dirtyCount == 0 ? string.Empty : "* ") + JobName + " - Quick Manage");
             Caret_PositionChanged(null, EventArgs.Empty);
         }
 
-        private async void Refresh_Click(object sender, RoutedEventArgs e) { await RefreshAsync(); }
+        private void Refresh_Click(object sender, RoutedEventArgs e) { RunUiTask(RefreshAsync); }
 
-        private async void Enabled_Click(object sender, RoutedEventArgs e)
+        private ContextMenu NewActionMenu(Button button)
         {
-            if (snapshot == null) return;
-            bool enabled = !snapshot.IsEnabled;
-            await RunActionAsync(() => service.SetEnabledAsync(snapshot.JobId, enabled, token), enabled ? "Job enabled." : "Job disabled.");
+            var menu = new ContextMenu
+            {
+                PlacementTarget = button,
+                Placement = PlacementMode.Bottom,
+                MaxHeight = Math.Max(190, ActualHeight * 0.65),
+                Style = (Style)FindResource("JobMenu"),
+                ItemContainerStyle = (Style)FindResource(typeof(MenuItem))
+            };
+            // The popup is a separate visual tree. Share the current host palette.
+            foreach (string key in Resources.Keys.OfType<string>().Where(k => k.StartsWith("AxialTheme", StringComparison.Ordinal)))
+                menu.Resources[key] = Resources[key];
+            return menu;
         }
 
-        private async void Start_Click(object sender, RoutedEventArgs e)
+        private void EnabledMenu_Click(object sender, RoutedEventArgs e)
         {
-            if (snapshot == null) return;
+            if (snapshot == null || !EnabledButton.IsEnabled) return;
+            var menu = NewActionMenu(EnabledButton);
+            var action = new MenuItem { Header = snapshot.IsEnabled ? "Disable job" : "Enable job", Tag = !snapshot.IsEnabled };
+            action.Click += Enabled_Click;
+            menu.Items.Add(action);
+            menu.IsOpen = true;
+        }
+
+        private void Enabled_Click(object sender, RoutedEventArgs e)
+        {
+            bool enabled = (bool)((MenuItem)sender).Tag;
+            if (closed || !EnabledButton.IsEnabled || snapshot.IsEnabled == enabled) return;
+            string action = enabled ? "Enable" : "Disable";
+            if (!Confirm(action + " '" + JobName + "' on " + serverName + "?" +
+                (enabled ? string.Empty : " Scheduled starts will be disabled. This does not stop an active execution."), action + " job")) return;
+            if (!EnabledButton.IsEnabled || snapshot.IsEnabled == enabled) return;
+            RunUiTask(() => RunActionAsync(() => service.SetEnabledAsync(snapshot.JobId, enabled, token), enabled ? "Job enabled." : "Job disabled."));
+        }
+
+        private void StartMenu_Click(object sender, RoutedEventArgs e)
+        {
+            if (!CanStartJob) return;
+            var menu = NewActionMenu(StartMenuButton);
+            menu.Items.Add(new MenuItem { Header = "Start from a saved step", IsEnabled = false });
+            foreach (var step in snapshot.Steps.Where(s => s.StepUid != Guid.Empty))
+            {
+                var item = new MenuItem
+                {
+                    Header = new TextBlock { Text = step.StepId + ".  " + step.Name, MaxWidth = 420, TextTrimming = TextTrimming.CharacterEllipsis },
+                    ToolTip = step.Name,
+                    Tag = step
+                };
+                item.Click += StartStep_Click;
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        }
+
+        private void Start_Click(object sender, RoutedEventArgs e)
+        {
+            if (!CanStartJob) return;
             if (drafts.Any(d => d.IsDirty) && !Confirm(
                 "There are unsaved step changes. Start the job using its currently saved commands?",
                 "Start job")) return;
-            await RunActionAsync(() => service.StartAsync(snapshot.JobId, token), "Start requested. SQL Server Agent will update the running status.");
+            if (!CanStartJob) return;
+            RunUiTask(() => RunActionAsync(() => service.StartAsync(snapshot.JobId, token), "Start requested. SQL Server Agent will update the running status."));
         }
 
-        private async void Stop_Click(object sender, RoutedEventArgs e)
+        private void StartStep_Click(object sender, RoutedEventArgs e)
         {
-            if (snapshot == null) return;
-            await RunActionAsync(() => service.StopAsync(snapshot.JobId, token), "Stop requested. SQL Server Agent may need time to finish stopping the job.");
+            if (!CanStartJob) return;
+            var step = sender is MenuItem item ? item.Tag as JobQuickViewStep :
+                selectedDraft?.IsRemoved == false ? selectedDraft.Latest : null;
+            if (step == null || step.StepUid == Guid.Empty || !snapshot.Steps.Contains(step)) return;
+            string stepLabel = "step " + step.StepId + " ('" + step.Name + "')";
+            string edits = drafts.Any(d => d.IsDirty) ? " Unsaved edits will not run." : string.Empty;
+            if (!Confirm("Start '" + JobName + "' on " + serverName + " from " + stepLabel +
+                "? This execution uses saved commands and follows the configured success and failure actions." + edits,
+                "Start job from selected step")) return;
+            if (!CanStartJob || !snapshot.Steps.Contains(step)) return;
+            RunUiTask(() => RunActionAsync(() => service.StartFromStepAsync(snapshot.JobId, step.StepUid, token),
+                "Start requested from " + stepLabel + ". SQL Server Agent will update the running status."));
+        }
+
+        private void Stop_Click(object sender, RoutedEventArgs e)
+        {
+            var active = executionHistory.ActiveRun;
+            if (active == null || !StopButton.IsEnabled) return;
+            if (!Confirm("Stop the current execution of '" + JobName + "' on " + serverName + "?", "Stop job", warning: true)) return;
+            if (closed || !StopButton.IsEnabled || active != executionHistory.ActiveRun) return;
+            RunUiTask(() => RunActionAsync(() => service.StopAsync(snapshot.JobId, token), "Stop requested. SQL Server Agent may need time to finish stopping the job."));
         }
 
         private async Task RunActionAsync(Func<Task> action, string successMessage)
         {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             if (closed || busy || refreshing || snapshot == null) return;
+            CancelExecutionRefresh();
             busy = true;
             mutating = true;
             UpdateActions();
@@ -507,7 +671,7 @@ namespace AxialSqlTools.JobQuickView
             }
         }
 
-        private async void Save_Click(object sender, RoutedEventArgs e) { await SaveSelectedAsync(); }
+        private void Save_Click(object sender, RoutedEventArgs e) { RunUiTask(SaveSelectedAsync); }
 
         private async Task SaveSelectedAsync()
         {
@@ -535,16 +699,17 @@ namespace AxialSqlTools.JobQuickView
             {
                 draft.PropertyChanged -= Draft_Changed;
                 drafts.Remove(draft);
-                StepsList.SelectedItem = drafts.FirstOrDefault();
+                SelectVisibleStep(null);
             }
             else draft.Discard();
             SelectDraft(StepsList.SelectedItem as StepDraft);
         }
 
-        private async void Format_Click(object sender, RoutedEventArgs e) { await FormatSelectedAsync(); }
+        private void Format_Click(object sender, RoutedEventArgs e) { RunUiTask(FormatSelectedAsync); }
 
         private async Task FormatSelectedAsync()
         {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
             if (closed || busy || refreshing || selectedDraft?.Original.IsSql != true || selectedDraft.IsRemoved) return;
             var draft = selectedDraft;
             int start = CommandEditor.SelectionLength == 0 ? 0 : CommandEditor.SelectionStart;
@@ -589,12 +754,12 @@ namespace AxialSqlTools.JobQuickView
             searchPanel.Reactivate();
         }
 
-        private async void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+        private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.F5 && Keyboard.Modifiers == ModifierKeys.None)
             {
                 e.Handled = true;
-                await RefreshAsync();
+                RunUiTask(RefreshAsync);
             }
             else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
             {
@@ -605,13 +770,13 @@ namespace AxialSqlTools.JobQuickView
             {
                 e.Handled = true;
                 MainTabs.SelectedItem = StepsTab;
-                await SaveSelectedAsync();
+                RunUiTask(SaveSelectedAsync);
             }
             else if (e.Key == Key.F && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
                 e.Handled = true;
                 MainTabs.SelectedItem = StepsTab;
-                await FormatSelectedAsync();
+                RunUiTask(FormatSelectedAsync);
             }
         }
 
@@ -625,9 +790,8 @@ namespace AxialSqlTools.JobQuickView
         private void Caret_PositionChanged(object sender, EventArgs e)
         {
             if (CaretText == null) return;
-            CaretText.Text = selectedDraft == null ? "Ctrl+F Find  |  Ctrl+S Save  |  Ctrl+wheel Zoom" :
-                "Ln " + CommandEditor.TextArea.Caret.Line + ", Col " + CommandEditor.TextArea.Caret.Column +
-                "  |  Ctrl+F Find  |  Ctrl+S Save";
+            CaretText.Text = selectedDraft == null ? string.Empty :
+                "Ln " + CommandEditor.TextArea.Caret.Line + ", Col " + CommandEditor.TextArea.Caret.Column;
         }
 
         private void ApplyTheme()
@@ -643,37 +807,40 @@ namespace AxialSqlTools.JobQuickView
             var background = VsThemeBrushResolver.GetBrushColor(Background, SystemColors.WindowColor);
             var foreground = VsThemeBrushResolver.GetBrushColor(Foreground, SystemColors.WindowTextColor);
             bool light = VsThemeBrushResolver.GetRelativeLuminance(background) > 0.6;
-            SetSemanticPalette("Green", Color.FromRgb(0x12, 0x7A, 0x3A), background, foreground, light);
-            SetSemanticPalette("Blue", Color.FromRgb(0x00, 0x67, 0xB8), background, foreground, light);
-            SetSemanticPalette("Amber", Color.FromRgb(0xAB, 0x62, 0x00), background, foreground, light);
-            var red = light ? Color.FromRgb(0xB4, 0x23, 0x18) : Color.FromRgb(0xFF, 0x8A, 0x80);
-            var dirtyBackground = VsThemeBrushResolver.BlendColors(background, red, light ? 0.09 : 0.14);
-            Resources["QuickManageDirtyBackgroundBrush"] = SystemParameters.HighContrast ? SystemColors.WindowBrush : new SolidColorBrush(dirtyBackground);
-            Resources["QuickManageDirtyForegroundBrush"] = SystemParameters.HighContrast ? SystemColors.WindowTextBrush :
-                new SolidColorBrush(VsThemeBrushResolver.EnsureTextContrast(red, dirtyBackground, foreground));
-            Resources["QuickManageDirtyTextBrush"] = SystemParameters.HighContrast ? SystemColors.WindowTextBrush :
-                new SolidColorBrush(VsThemeBrushResolver.EnsureTextContrast(red, background, foreground));
-        }
+            Color accent = light ? Color.FromRgb(0x00, 0x67, 0xBA) : Color.FromRgb(0x7D, 0xBC, 0xFF);
+            Color green = light ? Color.FromRgb(0x08, 0x76, 0x4D) : Color.FromRgb(0x67, 0xD8, 0xAE);
+            Color selection = VsThemeBrushResolver.BlendColors(background, accent, light ? 0.09 : 0.15);
 
-        private void SetSemanticPalette(string name, Color color, Color background, Color foreground, bool light)
-        {
-            var fill = VsThemeBrushResolver.BlendColors(background, color, light ? 0.12 : 0.26);
-            Resources["QuickManage" + name + "BackgroundBrush"] = SystemParameters.HighContrast ? SystemColors.WindowBrush : new SolidColorBrush(fill);
-            Resources["QuickManage" + name + "ForegroundBrush"] = SystemParameters.HighContrast ? SystemColors.WindowTextBrush :
-                new SolidColorBrush(VsThemeBrushResolver.EnsureTextContrast(color, fill, foreground));
+            void BrushResource(string key, Color value, bool text = false, bool surface = false)
+            {
+                if (text)
+                {
+                    value = VsThemeBrushResolver.EnsureTextContrast(value, selection, foreground);
+                    value = VsThemeBrushResolver.EnsureTextContrast(value, background, foreground);
+                }
+                Resources["QuickManage" + key + "Brush"] = SystemParameters.HighContrast
+                    ? (surface ? SystemColors.WindowBrush : SystemColors.WindowTextBrush) : new SolidColorBrush(value);
+            }
+
+            BrushResource("GreenForeground", green, true);
+            BrushResource("BlueForeground", accent, true);
+            BrushResource("AmberForeground", light ? Color.FromRgb(0x96, 0x57, 0x08) : Color.FromRgb(0xFF, 0xD0, 0x76), true);
+            BrushResource("RedForeground", light ? Color.FromRgb(0xBD, 0x30, 0x2C) : Color.FromRgb(0xFF, 0x99, 0x91), true);
+            BrushResource("GoodBar", light ? Color.FromRgb(0x48, 0xAE, 0x88) : green);
+            BrushResource("Duration", VsThemeBrushResolver.BlendColors(background, accent, 0.62));
+            BrushResource("Muted", VsThemeBrushResolver.BlendColors(background, foreground, 0.64), true);
+            BrushResource("Selection", selection, surface: true);
+            BrushResource("Line", VsThemeBrushResolver.BlendColors(background, foreground, light ? 0.15 : 0.19));
+            BrushResource("Hover", VsThemeBrushResolver.BlendColors(background, accent, light ? 0.05 : 0.09), surface: true);
+            BrushResource("Surface", VsThemeBrushResolver.BlendColors(background, accent, light ? 0.035 : 0.045), surface: true);
         }
 
         private void ApplyStatusBadges()
         {
-            SetStatusBadge(EnabledBadge, EnabledText, snapshot?.IsEnabled == true ? "Green" : "Amber");
-            SetStatusBadge(RunningBadge, RunningText, snapshot?.IsRunning == true ? "Green" : snapshot?.IsRunning == false ? "Blue" : "Amber");
-        }
-
-        private static void SetStatusBadge(Border badge, TextBlock text, string color)
-        {
-            badge.SetResourceReference(Border.BackgroundProperty, "QuickManage" + color + "BackgroundBrush");
-            badge.SetResourceReference(Border.BorderBrushProperty, "QuickManage" + color + "ForegroundBrush");
-            text.SetResourceReference(TextBlock.ForegroundProperty, "QuickManage" + color + "ForegroundBrush");
+            EnabledText.SetResourceReference(TextBlock.ForegroundProperty, snapshot?.IsEnabled == true
+                ? "QuickManageGreenForegroundBrush" : "QuickManageAmberForegroundBrush");
+            RunningText.SetResourceReference(TextBlock.ForegroundProperty, activityStale || snapshot?.IsRunning == null
+                ? "QuickManageAmberForegroundBrush" : snapshot.IsRunning == true ? "QuickManageBlueForegroundBrush" : "QuickManageMutedBrush");
         }
 
         private void ApplyEditorTheme()
@@ -708,18 +875,17 @@ namespace AxialSqlTools.JobQuickView
                 OLEMSGBUTTON.OLEMSGBUTTON_YESNO, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND) == (int)System.Windows.Forms.DialogResult.Yes;
         }
 
-        private void DocumentLayout_LayoutUpdated(object sender, EventArgs e)
+        private void Layout_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (closed || DocumentScroll.ViewportHeight <= 0 || DocumentScroll.ViewportWidth <= 0) return;
-            // Keep AvalonEdit's measure finite; narrow/split document groups scroll the shell content.
-            double width = Math.Max(860, DocumentScroll.ViewportWidth);
-            double height = Math.Max(600, DocumentScroll.ViewportHeight);
-            if (!double.IsInfinity(width) && Math.Abs(DocumentLayout.Width - width) > 0.5) DocumentLayout.Width = width;
-            if (!double.IsInfinity(height) && Math.Abs(DocumentLayout.Height - height) > 0.5) DocumentLayout.Height = height;
+            bool compact = e.NewSize.Height < 650;
+            RecentCaption.Visibility = e.NewSize.Width < 1020 ? Visibility.Collapsed : Visibility.Visible;
+            HistoryEntriesGrid.RowHeight = compact ? 30 : 37;
+            HistoryEntriesGrid.MaxHeight = Math.Max(124, (e.NewSize.Height - 310) * 0.56);
         }
 
         internal bool CanClose()
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             if (closed) return true;
             if (saving || mutating)
             {
@@ -735,6 +901,11 @@ namespace AxialSqlTools.JobQuickView
         {
             if (closed) return;
             closed = true;
+            activityTimer.Stop();
+            activityTimer.Tick -= ActivityTimer_Tick;
+            RunningSpinner.Tag = false;
+            executionHistory.MarkActivityStale();
+            CancelExecutionRefresh();
             CancelHistoryDetails();
             lifetime.Cancel();
             lifetime.Dispose();
@@ -747,19 +918,8 @@ namespace AxialSqlTools.JobQuickView
         private static string ServerDate(DateTime? value, string fallback = "Not available")
             => value.HasValue ? value.Value.ToString("g", CultureInfo.CurrentCulture) : fallback;
 
-        private static string Duration(TimeSpan? value)
-            => value.HasValue ? ((long)value.Value.TotalHours).ToString(CultureInfo.InvariantCulture) +
-                value.Value.ToString(@"\:mm\:ss", CultureInfo.InvariantCulture) : "Duration unavailable";
-
         private static string EmptyValue(string value, string fallback = "Not available")
             => string.IsNullOrWhiteSpace(value) ? fallback : value;
-
-        private sealed class DetailRow
-        {
-            public string Field { get; }
-            public string Value { get; }
-            public DetailRow(string field, string value) { Field = field; Value = value; }
-        }
 
         private sealed class ScheduleRow
         {
@@ -767,16 +927,6 @@ namespace AxialSqlTools.JobQuickView
             public string Status { get; set; }
             public string Description { get; set; }
             public string NextRun { get; set; }
-        }
-
-        private sealed class HistoryRow
-        {
-            public JobQuickViewHistoryItem Item { get; }
-            public string Title => HistoryDate(Item.StartedAt);
-            public string EntryLabel => Item.StepId == 0 ? "Job outcome" : "Step " + Item.StepId + ": " + EmptyValue(Item.StepName, "Unnamed step");
-            public string Summary => EmptyValue(Item.Outcome) + "  |  " + Duration(Item.Duration);
-            public string DurationText => Duration(Item.Duration);
-            public HistoryRow(JobQuickViewHistoryItem item) { Item = item; }
         }
 
         private sealed class StepDraft : INotifyPropertyChanged
@@ -791,16 +941,17 @@ namespace AxialSqlTools.JobQuickView
             public bool IsStartingStep { get; private set; }
             public bool IsDirty => !string.Equals(baseline, Document.Text, StringComparison.Ordinal);
             public bool CanSave => IsDirty && !IsRemoved;
+            public bool HasWarning => IsRemoved || HasRemoteChanges;
             public string EditorStatus => IsRemoved ? "This step was removed on the server. Copy your draft before discarding it." :
                 HasRemoteChanges ? "The command or execution context changed on the server. Your draft is preserved; discard it to load that version." :
-                IsDirty ? "Unsaved command changes" : "Saved command. Edit here, then save this step.";
+                IsDirty ? "Unsaved changes" : "Saved";
             public bool HasRemoteChanges => IsDirty &&
                 (!string.Equals(baseline, Latest.Command ?? string.Empty, StringComparison.Ordinal) || Original.StepId != Latest.StepId ||
                  !string.Equals(Original.Subsystem, Latest.Subsystem, StringComparison.Ordinal) ||
                  !string.Equals(Original.DatabaseName, Latest.DatabaseName, StringComparison.Ordinal) ||
                  !string.Equals(Original.DatabaseUserName, Latest.DatabaseUserName, StringComparison.Ordinal) || Original.ProxyId != Latest.ProxyId);
             public string DisplayName => Latest.StepId + ". " + Latest.Name;
-            public string Details => Latest.Subsystem + (string.IsNullOrWhiteSpace(Latest.DatabaseName) ? string.Empty : "  |  " + Latest.DatabaseName);
+            public string Details => (Latest.IsSql ? "T-SQL" : Latest.Subsystem) + (string.IsNullOrWhiteSpace(Latest.DatabaseName) ? string.Empty : "  ·  " + Latest.DatabaseName);
             public string EditState => IsRemoved ? "Removed on server - draft retained" : HasRemoteChanges ? "Changed on server - draft retained" : IsDirty ? "Unsaved changes" : string.Empty;
             public event PropertyChangedEventHandler PropertyChanged;
 

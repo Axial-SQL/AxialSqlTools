@@ -1,0 +1,218 @@
+<UserControl x:Class="AxialSqlTools.PivotGrid.PivotBuilderControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource AxialThemeBackgroundBrush}"
+             Foreground="{DynamicResource AxialThemeForegroundBrush}"
+             UseLayoutRounding="True" PreviewMouseLeftButtonUp="EndFieldGesture">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="Assign" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Padding" Value="2,3" />
+                <Setter Property="Margin" Value="2,0" />
+                <Setter Property="MinHeight" Value="26" />
+                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeSubtleBorderBrush}" />
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            </Style>
+            <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="MinWidth" Value="23" />
+                <Setter Property="MinHeight" Value="22" />
+                <Setter Property="Padding" Value="4,1" />
+                <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+            </Style>
+            <Style x:Key="Remove" TargetType="Button" BasedOn="{StaticResource Quiet}">
+                <Setter Property="Content" Value="&#xD7;" />
+                <Setter Property="FontSize" Value="15" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+            </Style>
+            <Style x:Key="Heading" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="Symbol" TargetType="Path">
+                <Setter Property="Width" Value="13" />
+                <Setter Property="Height" Value="13" />
+                <Setter Property="Stretch" Value="Uniform" />
+                <Setter Property="Stroke" Value="{DynamicResource AxialThemeForegroundBrush}" />
+                <Setter Property="StrokeThickness" Value="1.25" />
+                <Setter Property="StrokeLineJoin" Value="Round" />
+                <Setter Property="Margin" Value="0,0,7,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="Hint" TargetType="TextBlock">
+                <Setter Property="HorizontalAlignment" Value="Center" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="IsHitTestVisible" Value="False" />
+                <Setter Property="Opacity" Value="0.75" />
+            </Style>
+            <Style x:Key="FieldItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="AutomationProperties.Name" Value="{Binding Label}" />
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeAccentBrush}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="Zone" TargetType="Border">
+                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeSubtleBorderBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="3" />
+                <Setter Property="Background" Value="{DynamicResource AxialThemeHeaderBackgroundBrush}" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="AllowDrop" Value="True" />
+            </Style>
+            <DataTemplate x:Key="AxisField">
+                <DockPanel MinHeight="22">
+                    <Button DockPanel.Dock="Right" Click="AxisItemRemoveClicked" Style="{StaticResource Remove}"
+                            Tag="{Binding}" ToolTip="Remove grouping field (Delete)"
+                            AutomationProperties.Name="{Binding Label, StringFormat='Remove {0}'}"
+                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+                    <Path Data="M1,2 H2 M5,2 H6 M1,6 H2 M5,6 H6 M1,10 H2 M5,10 H6" StrokeThickness="2"
+                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                          VerticalAlignment="Center" Opacity="0.65" Margin="5,0,7,0" />
+                    <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </DataTemplate>
+            <Style x:Key="Axis" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="ItemContainerStyle" Value="{StaticResource FieldItem}" />
+                <Setter Property="ItemTemplate" Value="{StaticResource AxisField}" />
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled" />
+                <Setter Property="ToolTip" Value="Drag to reorder or change axis. Use Alt+Up/Down to reorder and Delete to remove." />
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid Margin="10,4,10,8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2*" MinHeight="48" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="3*" MinHeight="66" />
+        </Grid.RowDefinitions>
+        <Grid Margin="0,0,0,6">
+            <TextBox x:Name="FieldSearch" TextChanged="FieldSearchChanged" PreviewKeyDown="CatalogKeyDown"
+                     Padding="25,3,24,3" VerticalContentAlignment="Center" MinHeight="28"
+                     AutomationProperties.Name="Search fields" ToolTip="Find a field by name or type. Press Down for results." />
+            <Path Style="{StaticResource Symbol}" Data="M1,7 A6,6 0 1 0 13,7 A6,6 0 1 0 1,7 M11,11 L16,16"
+                  HorizontalAlignment="Left" Margin="8,0,0,0" IsHitTestVisible="False"
+                  Stroke="{DynamicResource AxialThemeInputForegroundBrush}" Opacity="0.75" />
+            <TextBlock x:Name="SearchHint" Text="Search fields" IsHitTestVisible="False" VerticalAlignment="Center"
+                       Margin="28,0,0,0" Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Opacity="0.7" />
+            <Button x:Name="ClearSearch" Style="{StaticResource Remove}" HorizontalAlignment="Right" Margin="0,1,1,1"
+                    Visibility="Collapsed" Click="ClearSearchClicked" AutomationProperties.Name="Clear field search"
+                    Foreground="{DynamicResource AxialThemeInputForegroundBrush}" ToolTip="Clear field search" />
+        </Grid>
+        <Grid Grid.Row="1">
+            <ListBox x:Name="FieldCatalog" SelectionMode="Single" SelectionChanged="CatalogSelectionChanged"
+                     PreviewMouseLeftButtonDown="FieldMouseDown" PreviewMouseMove="FieldMouseMove"
+                     MouseDoubleClick="CatalogDoubleClicked" PreviewKeyDown="CatalogKeyDown"
+                     AutomationProperties.Name="Available fields" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     BorderThickness="0" ItemContainerStyle="{StaticResource FieldItem}"
+                     VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <DockPanel ToolTip="{Binding Description}" MinHeight="20">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding Uses}" FontSize="11"
+                                       VerticalAlignment="Center" Opacity="0.85" Margin="6,0,4,0" />
+                            <TextBlock Text="{Binding Symbol}" Width="27" FontSize="11" FontWeight="SemiBold"
+                                       TextAlignment="Center" VerticalAlignment="Center" Margin="0,0,5,0" />
+                            <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                        </DockPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="EmptySearch" Style="{StaticResource Hint}" Visibility="Collapsed" Text="No matching fields" />
+        </Grid>
+        <StackPanel Grid.Row="2">
+            <UniformGrid Columns="4" Margin="-2,5,-2,0">
+                <Button x:Name="AddRowsButton" Content="Rows" Click="AddRowsClicked" Style="{StaticResource Assign}"
+                        ToolTip="Add to Rows (Alt+R or double-click)" AutomationProperties.Name="Add selected field to Rows" />
+                <Button x:Name="AddColumnsButton" Content="Columns" Click="AddColumnsClicked" Style="{StaticResource Assign}"
+                        ToolTip="Add to Columns (Alt+C)" AutomationProperties.Name="Add selected field to Columns" />
+                <Button x:Name="AddValuesButton" Content="Values" Click="AddValuesClicked" Style="{StaticResource Assign}"
+                        ToolTip="Add a measure (Alt+V)" AutomationProperties.Name="Add selected field to Values" />
+                <Button x:Name="AddFilterButton" Content="Filter" Click="AddFilterClicked" Style="{StaticResource Assign}"
+                        ToolTip="Add a filter (Alt+F)" AutomationProperties.Name="Filter selected field" />
+            </UniformGrid>
+            <TextBlock x:Name="BuilderMessage" Margin="0,5,0,4" Opacity="0.85" FontSize="11" MaxHeight="18" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <!-- Keep the catalog reachable while scrolling through a large layout. -->
+        <ScrollViewer x:Name="Assignments" Grid.Row="3" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Focusable="False" PreviewDragOver="ScrollWhileDragging"
+                      PreviewMouseWheel="ScrollAssignments">
+            <StackPanel Margin="0,0,2,0">
+                <DockPanel MinHeight="25">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="RowActions">
+                        <Button x:Name="RowUpButton" Content="&#x2191;" Tag="Rows" Click="MoveUpClicked" Style="{StaticResource Quiet}"
+                                ToolTip="Move up (Alt+Up)" AutomationProperties.Name="Move row field up" />
+                        <Button x:Name="RowDownButton" Content="&#x2193;" Tag="Rows" Click="MoveDownClicked" Style="{StaticResource Quiet}"
+                                ToolTip="Move down (Alt+Down)" AutomationProperties.Name="Move row field down" />
+                    </StackPanel>
+                    <Path Style="{StaticResource Symbol}" Data="M1,1 H15 V14 H1 Z M1,5 H15 M1,10 H15" />
+                    <TextBlock Text="Rows" Style="{StaticResource Heading}" />
+                </DockPanel>
+                <Border x:Name="RowZone" Style="{StaticResource Zone}" PreviewDragOver="ZoneDragOver" PreviewDrop="ZoneDrop" DragLeave="ZoneLeave">
+                    <Grid>
+                        <ListBox x:Name="RowAxis" Style="{StaticResource Axis}" AutomationProperties.Name="Row fields, in grouping order"
+                                 PreviewMouseLeftButtonDown="FieldMouseDown" PreviewMouseMove="FieldMouseMove"
+                                 SelectionChanged="AxisSelectionChanged" PreviewKeyDown="AxisKeyDown" />
+                        <TextBlock x:Name="EmptyRows" Text="Drop a row field here" Style="{StaticResource Hint}" />
+                    </Grid>
+                </Border>
+                <DockPanel MinHeight="25" Margin="0,5,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="ColumnActions">
+                        <Button x:Name="ColumnUpButton" Content="&#x2191;" Tag="Columns" Click="MoveUpClicked" Style="{StaticResource Quiet}"
+                                ToolTip="Move up (Alt+Up)" AutomationProperties.Name="Move column field up" />
+                        <Button x:Name="ColumnDownButton" Content="&#x2193;" Tag="Columns" Click="MoveDownClicked" Style="{StaticResource Quiet}"
+                                ToolTip="Move down (Alt+Down)" AutomationProperties.Name="Move column field down" />
+                    </StackPanel>
+                    <Path Style="{StaticResource Symbol}" Data="M1,1 H15 V14 H1 Z M6,1 V14 M11,1 V14" />
+                    <TextBlock Text="Columns" Style="{StaticResource Heading}" />
+                </DockPanel>
+                <Border x:Name="ColumnZone" Style="{StaticResource Zone}" PreviewDragOver="ZoneDragOver" PreviewDrop="ZoneDrop" DragLeave="ZoneLeave">
+                    <Grid>
+                        <ListBox x:Name="ColumnAxis" Style="{StaticResource Axis}" AutomationProperties.Name="Column fields, in grouping order"
+                                 PreviewMouseLeftButtonDown="FieldMouseDown" PreviewMouseMove="FieldMouseMove"
+                                 SelectionChanged="AxisSelectionChanged" PreviewKeyDown="AxisKeyDown" />
+                        <TextBlock x:Name="EmptyColumns" Text="Drop a column field here" Style="{StaticResource Hint}" />
+                    </Grid>
+                </Border>
+                <DockPanel MinHeight="25" Margin="0,5,0,0">
+                    <Button x:Name="AddCountButton" DockPanel.Dock="Right" Content="+ Count rows" Click="AddCountClicked"
+                            Style="{StaticResource Quiet}" ToolTip="Count every row matching the filters, including NULL values." />
+                    <Path Style="{StaticResource Symbol}" Data="M13,4 V1 H2 L8,8 L2,15 H13 V12" />
+                    <TextBlock Text="Values" Style="{StaticResource Heading}" ToolTip="Drop fields here to add measures." />
+                </DockPanel>
+                <Border x:Name="ValueZone" Style="{StaticResource Zone}" Padding="3,2,2,2"
+                        PreviewDragOver="ZoneDragOver" PreviewDrop="ZoneDrop" DragLeave="ZoneLeave">
+                    <StackPanel x:Name="MeasureRows" />
+                </Border>
+                <DockPanel MinHeight="25" Margin="0,5,0,0">
+                    <Button x:Name="ClearFiltersButton" DockPanel.Dock="Right" Content="Clear all" Click="ClearFiltersClicked"
+                            Style="{StaticResource Quiet}" ToolTip="Remove all filters" />
+                    <Path Style="{StaticResource Symbol}" Data="M1,1 H15 L10,8 V13 L6,15 V8 Z" />
+                    <TextBlock x:Name="FilterHeading" Text="Filters" Style="{StaticResource Heading}" />
+                </DockPanel>
+                <Border x:Name="FilterZone" Style="{StaticResource Zone}" Padding="3,2,2,2"
+                        PreviewDragOver="ZoneDragOver" PreviewDrop="ZoneDrop" DragLeave="ZoneLeave">
+                    <StackPanel x:Name="FilterChips" VerticalAlignment="Center" />
+                </Border>
+                <CheckBox x:Name="NullTextIsNull" Content="Treat displayed NULL as null" IsChecked="True" Margin="1,12,1,6"
+                          Checked="NullHandlingChanged" Unchecked="NullHandlingChanged"
+                          ToolTip="SQL NULL and text NULL can look identical in SSMS. Numeric NULL values always count as null." />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

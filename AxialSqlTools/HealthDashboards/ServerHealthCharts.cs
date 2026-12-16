@@ -1,382 +1,390 @@
-using ScottPlot;
-using ScottPlot.Plottables;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Runtime.CompilerServices;
+using System.Globalization;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
 
 namespace AxialSqlTools
 {
-    internal sealed class ServerHealthChartTheme
+    // Draw each chart as one WPF visual. The data is a fixed set of equal-duration
+    // buckets, including explicit NaNs for periods when no measurement was made.
+    internal sealed class HealthChart : FrameworkElement
     {
-        internal Color Background, Foreground, Border, Grid;
-        internal Color[] Series;
-        internal bool HighContrast;
-        internal Color GetColor(int index) => Series[index % Series.Length];
-    }
+        private static readonly Brush[] Light = Palette(0xDF6650, 0x2884D1, 0x249C94, 0xA1B3CA, 0x096AC3, 0xCC483A, 0x12734C);
+        private static readonly Brush[] Dark = Palette(0xFA8E78, 0x54A8F3, 0x5BC9B5, 0x8FA0BA, 0x70B5FE, 0xFA8879, 0x73D8AB);
+        private static readonly Typeface Font = new Typeface("Segoe UI");
+        private static readonly Typeface Bold = new Typeface("Segoe UI Semibold");
+        private static readonly DependencyProperty BackgroundProperty = DependencyProperty.Register(
+            "ChartBackground", typeof(Brush), typeof(HealthChart),
+            new FrameworkPropertyMetadata(SystemColors.WindowBrush, FrameworkPropertyMetadataOptions.AffectsRender,
+                (d, e) => ((HealthChart)d).drawing = null));
 
-    // No WPF dependencies: the same charts can be rendered and checked off-screen.
-    internal static class ServerHealthCharts
-    {
-        private sealed class ChartState
+        private IReadOnlyList<DateTime> times = Array.Empty<DateTime>();
+        private IReadOnlyList<double[]> values = Array.Empty<double[]>();
+        private string[] labels = Array.Empty<string>();
+        private string unit;
+        private bool stacked, sparkline, alert;
+        private readonly HashSet<int> hidden = new HashSet<int>();
+        private DrawingGroup drawing;
+        private Rect area = Rect.Empty;
+        private int hover = -1;
+        private DateTime? pinned;
+        private int Count => Math.Min(times.Count, values.Count);
+
+        public HealthChart()
         {
-            internal readonly List<Action<ServerHealthChartTheme>> ApplyColors = new List<Action<ServerHealthChartTheme>>();
-            internal Func<Coordinates, string> Hover;
-            internal readonly HashSet<string> HiddenSeries = new HashSet<string>(StringComparer.Ordinal);
-            internal Action VisibilityChanged;
-            internal ScottPlot.Panels.LegendPanel LegendPanel;
-            internal int LegendRender = -1;
-            internal readonly List<Tuple<PixelRect, LegendItem>> LegendHits = new List<Tuple<PixelRect, LegendItem>>();
+            ClipToBounds = true;
+            SetResourceReference(BackgroundProperty, "AxialThemeBackgroundBrush");
         }
 
-        private static readonly ConditionalWeakTable<Plot, ChartState> States = new ConditionalWeakTable<Plot, ChartState>();
-
-        private sealed class LegendAwareLayout : ILayoutEngine
+        private static Brush[] Palette(params int[] colors)
         {
-            private readonly ScottPlot.Panels.LegendPanel _panel;
-            private readonly ScottPlot.LayoutEngines.Automatic _automatic = new ScottPlot.LayoutEngines.Automatic();
-
-            internal LegendAwareLayout(ScottPlot.Panels.LegendPanel panel) => _panel = panel;
-
-            public Layout GetLayout(PixelRect figureRect, Plot plot, Paint paint)
+            return Array.ConvertAll(colors, value =>
             {
-                // The default panel measures the previous legend height. Measure all wrapped
-                // rows at this render's available width so entries cannot be clipped on resize.
-                _panel.MinimumSize = _panel.MaximumSize = 0;
-                var initial = _automatic.GetLayout(figureRect, plot, paint);
-                if (plot.Legend.GetItems().Length > 0)
-                {
-                    var legend = plot.Legend.GetLayout(new PixelSize(Math.Max(1, initial.DataRect.Width), float.PositiveInfinity), paint);
-                    _panel.MinimumSize = _panel.MaximumSize = legend.LegendRect.Height + _panel.Padding.Vertical;
-                }
-                return _automatic.GetLayout(figureRect, plot, paint);
+                var brush = new SolidColorBrush(Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value));
+                brush.Freeze();
+                return (Brush)brush;
+            });
+        }
+
+        private static Brush[] ColorsFor(FrameworkElement scope)
+        {
+            var background = scope.TryFindResource("AxialThemeBackgroundBrush") as SolidColorBrush;
+            return VsThemeBrushResolver.GetRelativeLuminance(background?.Color ?? SystemColors.WindowColor) < 0.5 ? Dark : Light;
+        }
+
+        internal static Brush SeriesBrush(FrameworkElement scope, int index) => ColorsFor(scope)[index % 4];
+
+        internal bool IsVisibleSeries(int index) => !hidden.Contains(index);
+
+        internal void ToggleSeries(int index)
+        {
+            if (index < 0 || index >= 4) return;
+            if (!hidden.Add(index)) hidden.Remove(index);
+            // Clicking the last visible category restores the complete stack.
+            if (hidden.Count == 4) hidden.Clear();
+            Redraw();
+        }
+
+        internal void Plot(IReadOnlyList<DateTime> times, IReadOnlyList<double[]> values, string[] labels,
+            bool stacked, bool sparkline, string unit, bool alert = false)
+        {
+            if (this.stacked != stacked || this.labels.Length != labels.Length ||
+                (labels.Length > 0 && this.labels[0] != labels[0]))
+                pinned = null;
+
+            bool measureChanged = this.sparkline != sparkline;
+            this.times = times;
+            this.values = values;
+            this.labels = labels;
+            this.stacked = stacked;
+            this.sparkline = sparkline;
+            this.unit = unit ?? string.Empty;
+            this.alert = alert;
+            IsHitTestVisible = Focusable = !sparkline;
+            Cursor = sparkline ? null : Cursors.Cross;
+
+            // Keep the selected timestamp, not its old column, as the window advances.
+            hover = -1;
+            if (pinned.HasValue)
+            {
+                // Polls can shift the bin boundaries. Select the bucket containing the pinned time.
+                for (int i = 0; i < Count; i++)
+                    if (times[i] >= pinned.Value && times[i] - pinned.Value < Interval) { hover = i; break; }
+                if (hover < 0) pinned = null;
             }
+            if (IsMouseOver && !pinned.HasValue) hover = IndexAt(Mouse.GetPosition(this));
+            if (measureChanged) InvalidateMeasure();
+            Redraw();
         }
 
-        internal static Plot Create(string title, string units = null)
+        private void Redraw()
         {
-            var plot = new Plot();
-            plot.Title(title, 14);
-            plot.YLabel(units ?? "", 11);
-            plot.Axes.Left.TickLabelStyle.FontSize = 11;
-            plot.Axes.Bottom.TickLabelStyle.FontSize = 11;
-            // Leave room for the last time label at the edge of a small dashboard tile.
-            plot.Axes.Right.MinimumSize = 28;
-            plot.Axes.Right.TickGenerator = new ScottPlot.TickGenerators.NumericManual();
-            plot.Axes.Right.FrameLineStyle.Width = 0;
-            plot.Axes.Top.IsVisible = false;
-            plot.HideLegend();
-            plot.Legend.FontSize = 11;
-            plot.Legend.Padding = new PixelPadding(3);
-            plot.Legend.InterItemPadding = new PixelPadding(4, 2);
-            plot.Legend.ShadowColor = Colors.Transparent;
-            plot.Legend.TightHorizontalWrapping = true;
-            plot.Legend.ShowItemsFromHiddenPlottables = true;
-            plot.Legend.HiddenItemOpacity = 0.45;
-            return plot;
+            drawing = null;
+            InvalidateVisual();
         }
 
-        internal static void ApplyTheme(Plot plot, ServerHealthChartTheme theme)
+        private TimeSpan Interval => Count < 2 ? TimeSpan.FromTicks(1) : times[1] - times[0];
+
+        protected override Size MeasureOverride(Size availableSize) =>
+            new Size(Math.Min(availableSize.Width, sparkline ? 70 : 350), Math.Min(availableSize.Height, sparkline ? 28 : 186));
+
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
         {
-            plot.FigureBackground.Color = theme.Background;
-            plot.DataBackground.Color = theme.Background;
-            plot.Axes.Color(theme.Foreground);
-            plot.Axes.Title.Label.ForeColor = theme.Foreground;
-            plot.Grid.MajorLineColor = theme.Grid;
-            plot.Grid.MinorLineColor = theme.Grid;
-            plot.Legend.FontColor = theme.Foreground;
-            plot.Legend.BackgroundColor = theme.Background;
-            plot.Legend.OutlineColor = theme.Border;
-            foreach (var apply in States.GetOrCreateValue(plot).ApplyColors) apply(theme);
+            Redraw();
+            base.OnDpiChanged(oldDpi, newDpi);
         }
 
-        internal static void SetHover(Plot plot, Func<Coordinates, string> hover) => States.GetOrCreateValue(plot).Hover = hover;
-        internal static string HoverText(Plot plot, Coordinates point) => States.GetOrCreateValue(plot).Hover?.Invoke(point);
-
-        internal static bool IsSeriesVisible(Plot plot, string label) => !States.GetOrCreateValue(plot).HiddenSeries.Contains(label);
-
-        internal static void CopyVisibility(Plot previous, Plot replacement)
+        protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
         {
-            var state = States.GetOrCreateValue(replacement);
-            state.HiddenSeries.UnionWith(States.GetOrCreateValue(previous).HiddenSeries);
-            foreach (var item in replacement.Legend.GetItems())
-                if (item.Plottable != null) item.Plottable.IsVisible = !state.HiddenSeries.Contains(item.LabelText);
-            state.VisibilityChanged?.Invoke();
+            drawing = null;
+            base.OnRenderSizeChanged(sizeInfo);
         }
 
-        internal static bool IsOverData(Plot plot, Pixel pixel) => plot.RenderManager.LastRender.Count > 0
-            && plot.RenderManager.LastRender.DataRect.Contains(pixel.Divide((float)plot.ScaleFactor));
-
-        internal static LegendItem LegendItemAt(Plot plot, Pixel pixel)
+        private double Value(int i, int j)
         {
-            var state = States.GetOrCreateValue(plot);
-            var render = plot.RenderManager.LastRender;
-            var panel = state.LegendPanel;
-            if (panel == null || !panel.IsVisible || render.Count == 0) return null;
-            // Use the rendered panel's size and alignment, including wrapped labels and DPI scaling.
-            if (state.LegendRender != render.Count)
+            double[] row = values[i];
+            return row != null && j < row.Length && row[j] >= 0 && !double.IsInfinity(row[j]) ? row[j] : double.NaN;
+        }
+
+        private double Total(int i)
+        {
+            if (!stacked) return Value(i, 0);
+            double total = 0;
+            for (int j = 0; j < labels.Length; j++)
+                if (IsVisibleSeries(j)) total += Value(i, j);
+            return total;
+        }
+
+        private static double Ceiling(double peak)
+        {
+            if (peak <= 0) return 1;
+            double order = Math.Pow(10, Math.Floor(Math.Log10(peak)));
+            foreach (double step in new[] { 1, 1.2, 1.6, 2, 2.4, 3, 4, 5, 6, 8, 10 })
+                if (order * step >= peak) return order * step;
+            return peak;
+        }
+
+        private FormattedText Text(string text, Brush brush, bool bold = false) =>
+            new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, bold ? Bold : Font,
+                12, brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+        private Brush Foreground => TryFindResource("AxialThemeForegroundBrush") as Brush ?? SystemColors.WindowTextBrush;
+        private Brush Rule => TryFindResource("AxialThemeSubtleBorderBrush") as Brush ?? SystemColors.ActiveBorderBrush;
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            if (ActualWidth < 6 || ActualHeight < 6) return;
+            // Mouse movement only redraws the guide and tooltip, not every bar and axis.
+            if (drawing == null)
             {
-                state.LegendHits.Clear();
-                state.LegendRender = render.Count;
-                if (!render.Layout.PanelSizes.TryGetValue(panel, out float size)
-                    || !render.Layout.PanelOffsets.TryGetValue(panel, out float offset)) return null;
-                using (var paint = Paint.NewDisposablePaint())
+                drawing = new DrawingGroup();
+                using (DrawingContext plot = drawing.Open()) DrawPlot(plot);
+            }
+            dc.DrawDrawing(drawing);
+            if (!sparkline && !area.IsEmpty && hover >= 0 && hover < Count)
+                DrawHover(dc, hover);
+        }
+
+        private void DrawPlot(DrawingContext dc)
+        {
+            area = Rect.Empty;
+            if (Count == 0 || labels.Length == 0) return;
+            double min = double.PositiveInfinity, max = 0;
+            var totals = new double[Count];
+            for (int i = 0; i < Count; i++)
+            {
+                double value = totals[i] = Total(i);
+                if (double.IsNaN(value)) continue;
+                min = Math.Min(min, value);
+                max = Math.Max(max, value);
+            }
+            if (double.IsPositiveInfinity(min))
+            {
+                if (!sparkline)
                 {
-                    var rect = panel.GetPanelRect(render.DataRect, size, offset, paint);
-                    var layout = plot.Legend.GetLayout(rect.Size, paint);
-                    var aligned = layout.LegendRect.AlignedInside(rect, panel.Alignment);
-                    var shift = new PixelOffset(aligned.Left, aligned.Top);
-                    for (int i = 0; i < layout.LegendItems.Length; i++)
+                    var empty = Text("No samples in this window", Foreground);
+                    dc.DrawText(empty, new Point(Math.Max(0, (ActualWidth - empty.Width) / 2), (ActualHeight - empty.Height) / 2));
+                }
+                return;
+            }
+
+            bool blocked = labels[0].StartsWith("Blocked", StringComparison.OrdinalIgnoreCase);
+            var colors = ColorsFor(this);
+            if (sparkline)
+            {
+                area = new Rect(1, 2, ActualWidth - 2, ActualHeight - 4);
+                if (blocked) min = 0;
+                DrawLine(dc, totals, min, Math.Max(max, min + 1), colors[alert ? 5 : blocked ? 6 : 4]);
+                return;
+            }
+
+            double top = unit == "%" ? Math.Max(100, max) : Ceiling(max * 1.02);
+            DrawAxes(dc, top);
+            if (area.IsEmpty) return;
+            if (stacked)
+            {
+                double width = area.Width / Count;
+                for (int i = 0; i < Count; i++)
+                {
+                    if (double.IsNaN(totals[i])) continue;
+                    double bottom = area.Bottom;
+                    for (int j = labels.Length - 1; j >= 0; j--)
                     {
-                        var item = layout.LegendItems[i];
-                        if (item.Plottable == null) continue;
-                        var hit = new PixelRect(layout.SymbolRects[i].TopLeft, layout.LabelRects[i].BottomRight).WithOffset(shift);
-                        state.LegendHits.Add(Tuple.Create(hit, item));
+                        if (!IsVisibleSeries(j)) continue;
+                        double height = Value(i, j) / top * area.Height;
+                        bottom -= height;
+                        if (height > 0)
+                            dc.DrawRectangle(colors[j % 4], null, new Rect(area.Left + (i + .09) * width, bottom, .82 * width, height));
                     }
                 }
             }
-            var point = pixel.Divide((float)plot.ScaleFactor);
-            return state.LegendHits.FirstOrDefault(x => x.Item1.Contains(point))?.Item2;
+            else DrawLine(dc, totals, 0, top, colors[alert ? 5 : 4]);
         }
 
-        internal static bool ToggleLegendAt(Plot plot, Pixel pixel)
-        {
-            var item = LegendItemAt(plot, pixel);
-            if (item == null) return false;
-            var state = States.GetOrCreateValue(plot);
-            item.Plottable.IsVisible = !item.Plottable.IsVisible;
-            if (item.Plottable.IsVisible) state.HiddenSeries.Remove(item.LabelText);
-            else state.HiddenSeries.Add(item.LabelText);
-            state.VisibilityChanged?.Invoke();
-            return true;
-        }
+        private double X(int index) => area.Left + (index + (stacked || Count == 1 ? .5 : 1)) * area.Width / Count;
 
-        internal static void EnableStackToggling(Plot plot, bool horizontal = false, double headroom = 1.1)
+        private void DrawLine(DrawingContext dc, double[] data, double min, double max, Brush color)
         {
-            var series = plot.GetPlottables<BarPlot>().ToArray();
-            var bars = series.Select(x => x.Bars.ToArray()).ToArray();
-            var values = bars.Select(group => group.Select(bar => bar.Value - bar.ValueBase).ToArray()).ToArray();
-            States.GetOrCreateValue(plot).VisibilityChanged = () =>
+            var pen = new Pen(color, sparkline ? 1.55 : 2) { LineJoin = PenLineJoin.Round };
+            var fill = color.Clone();
+            fill.Opacity = .09;
+            double Y(int i) => area.Bottom - (data[i] - min) / (max - min) * area.Height;
+
+            // Each contiguous run gets its own area. Never draw a bridge over missing data.
+            for (int first = 0; first < data.Length; first++)
             {
-                var totals = new Dictionary<double, double>();
-                for (int s = 0; s < series.Length; s++)
-                    for (int b = 0; b < bars[s].Length; b++)
-                    {
-                        var bar = bars[s][b];
-                        totals.TryGetValue(bar.Position, out double baseline);
-                        bar.ValueBase = baseline;
-                        bar.Value = baseline + values[s][b];
-                        if (series[s].IsVisible) totals[bar.Position] = bar.Value;
-                    }
-                double maximum = Math.Max(1, totals.Values.DefaultIfEmpty(0).Max() * headroom);
-                if (horizontal) plot.Axes.SetLimitsX(0, maximum);
-                else plot.Axes.SetLimitsY(0, maximum);
-            };
-        }
-
-        internal static void LegendBelow(Plot plot)
-        {
-            var panel = plot.ShowLegend(Edge.Bottom);
-            panel.Padding = new PixelPadding(0, 2);
-            States.GetOrCreateValue(plot).LegendPanel = panel;
-            plot.Layout.LayoutEngine = new LegendAwareLayout(panel);
-        }
-
-        internal static void TimeAxis(Plot plot, string format = "HH:mm")
-        {
-            plot.Axes.DateTimeTicksBottom();
-            plot.Axes.Bottom.TickGenerator = new ScottPlot.TickGenerators.DateTimeAutomatic
-            {
-                LabelFormatter = time => time.ToString(format)
-            };
-            plot.Axes.Bottom.TickLabelStyle.FontSize = 11;
-        }
-
-        internal static Scatter Line(Plot plot, double[] xs, double[] ys, string label, int colorIndex)
-        {
-            var line = plot.Add.Scatter(xs, ys);
-            line.LegendText = label;
-            line.LineWidth = 1.8f;
-            line.MarkerSize = xs.Length == 1 ? 4 : 0;
-            line.LinePattern = LinePattern.Solid;
-            States.GetOrCreateValue(plot).ApplyColors.Add(theme => line.Color = theme.GetColor(colorIndex));
-            return line;
-        }
-
-        internal static BarPlot Bars(Plot plot, List<Bar> bars, string label, int colorIndex)
-        {
-            var series = plot.Add.Bars(bars);
-            // Manual legend uses the same fill style so high-contrast hatching remains identifiable.
-            if (!string.IsNullOrEmpty(label) && bars.Count > 0)
-                plot.Legend.ManualItems.Add(new LegendItem { LabelText = label, FillStyle = bars[0].FillStyle, Plottable = series });
-            States.GetOrCreateValue(plot).ApplyColors.Add(theme =>
-            {
-                series.ValueLabelStyle.ForeColor = theme.HighContrast ? theme.Foreground : theme.Background;
-                foreach (Bar bar in bars)
+                if (double.IsNaN(data[first])) continue;
+                int last = first;
+                while (last + 1 < data.Length && !double.IsNaN(data[last + 1])) last++;
+                if (last == first)
                 {
-                    bar.FillColor = theme.HighContrast ? theme.Background : theme.GetColor(colorIndex);
-                    bar.LineColor = theme.HighContrast ? theme.Foreground : theme.Border;
-                    bar.FillHatchColor = theme.Foreground;
-                    bar.FillHatch = theme.HighContrast ? Hatch(colorIndex) : null;
+                    dc.DrawEllipse(color, null, new Point(X(first), Y(first)), 2, 2);
+                    continue;
                 }
-            });
-            return series;
-        }
-
-        private static IHatch Hatch(int index)
-        {
-            switch (index % 7)
-            {
-                case 0: return new ScottPlot.Hatches.Striped(ScottPlot.Hatches.StripeDirection.DiagonalUp);
-                case 1: return new ScottPlot.Hatches.Striped(ScottPlot.Hatches.StripeDirection.DiagonalDown);
-                case 2: return new ScottPlot.Hatches.Striped(ScottPlot.Hatches.StripeDirection.Horizontal);
-                case 3: return new ScottPlot.Hatches.Striped(ScottPlot.Hatches.StripeDirection.Vertical);
-                case 4: return new ScottPlot.Hatches.Dots();
-                case 5: return new ScottPlot.Hatches.Grid();
-                default: return new ScottPlot.Hatches.Checker();
+                var geometry = new StreamGeometry();
+                using (var path = geometry.Open())
+                {
+                    path.BeginFigure(new Point(X(first), area.Bottom), true, false);
+                    for (int i = first; i <= last; i++)
+                        path.LineTo(new Point(X(i), Y(i)), i != first, false);
+                    path.LineTo(new Point(X(last), area.Bottom), false, false);
+                }
+                geometry.Freeze();
+                dc.DrawGeometry(fill, pen, geometry);
+                first = last;
             }
         }
 
-        internal static Plot Waits(KeyValuePair<DateTime, Dictionary<string, decimal>>[] buckets, DateTime now, Dictionary<string, int> colors)
+        private void DrawAxes(DrawingContext dc, double top)
         {
-            var plot = Create("Real-time waits · " + ServerHealthWaitHistory.BucketSeconds + "-second buckets", "Wait seconds");
-            TimeAxis(plot, "HH:mm:ss");
-            // Rank by recent deltas, not lifetime totals. Retain every remaining wait in Other.
-            var ranked = buckets.SelectMany(x => x.Value).GroupBy(x => x.Key)
-                .Select(g => new { Name = g.Key, Total = g.Sum(x => x.Value) })
-                .Where(x => x.Total > 0).OrderByDescending(x => x.Total).ThenBy(x => x.Name, StringComparer.Ordinal)
-                .ToArray();
-            string[] top = ranked.Take(6).Select(x => x.Name).ToArray();
-            foreach (string old in colors.Keys.Except(top).ToArray()) colors.Remove(old);
-            foreach (string name in top.Where(name => !colors.ContainsKey(name)))
-                colors[name] = Enumerable.Range(0, 6).First(index => !colors.Values.Contains(index));
-            var groups = ranked.Take(6).Select(x => new
+            var ticks = new FormattedText[5];
+            var text = Foreground;
+            double left = 0;
+            for (int i = 0; i < ticks.Length; i++)
             {
-                Label = x.Name, Names = new[] { x.Name }, x.Total, ColorIndex = colors[x.Name]
-            }).ToList();
-            if (ranked.Length > top.Length) groups.Add(new
-            {
-                Label = "Other waits", Names = ranked.Skip(6).Select(x => x.Name).ToArray(),
-                Total = ranked.Skip(6).Sum(x => x.Total), ColorIndex = 6
-            });
-            // Keep stack and legend order aligned by total seconds, including the combined Other group.
-            groups = groups.OrderByDescending(x => x.Total).ThenBy(x => x.Label, StringComparer.Ordinal).ToList();
-            var bases = new double[buckets.Length];
-            foreach (var group in groups)
-            {
-                var bars = new List<Bar>();
-                for (int i = 0; i < buckets.Length; i++)
-                {
-                    double value = (double)group.Names.Sum(name => buckets[i].Value.TryGetValue(name, out decimal wait) ? wait : 0);
-                    bars.Add(new Bar { Position = buckets[i].Key.AddSeconds(ServerHealthWaitHistory.BucketSeconds / 2.0).ToOADate(),
-                        Size = ServerHealthWaitHistory.BucketSeconds * (5.0 / 6) / 86400,
-                        ValueBase = bases[i], Value = bases[i] + value, LineWidth = 0.5f });
-                    bases[i] += value;
-                }
-                // Keep each visible wait's color when rankings change; assign new waits unused colors.
-                Bars(plot, bars, group.Label, group.ColorIndex);
+                ticks[i] = Text((top * i / 4).ToString("#,0.####") + (unit == "%" ? "%" : ""), text);
+                left = Math.Max(left, ticks[i].Width + 7);
             }
-            if (groups.Count > 0) LegendBelow(plot);
-            else EmptyMessage(plot, buckets.Length == 0 ? "Collecting wait samples..." : "No non-idle waits recorded");
-            plot.Axes.SetLimitsX(ServerHealthWaitHistory.WindowStart(now).ToOADate(),
-                ServerHealthWaitHistory.BucketStart(now).AddSeconds(ServerHealthWaitHistory.BucketSeconds).ToOADate());
-            plot.Axes.SetLimitsY(0, Math.Max(1, bases.DefaultIfEmpty(0).Max() * 1.1));
-            EnableStackToggling(plot);
-            SetHover(plot, point =>
+            if (ActualWidth < left + 70 || ActualHeight < 90) return;
+            area = new Rect(left, 9, ActualWidth - left - 4, ActualHeight - 34);
+            dc.DrawRectangle(Brushes.Transparent, null, area);
+            var grid = new Pen(Rule, 1);
+            for (int i = 0; i < ticks.Length; i++)
             {
-                var bucket = buckets.FirstOrDefault(x => point.X >= x.Key.ToOADate()
-                    && point.X < x.Key.AddSeconds(ServerHealthWaitHistory.BucketSeconds).ToOADate());
-                if (bucket.Value == null) return "Collecting wait samples...";
-                var visible = groups.Where(x => IsSeriesVisible(plot, x.Label)).Select(group => new
+                var label = ticks[i];
+                double y = area.Bottom - i * area.Height / 4;
+                dc.DrawLine(grid, new Point(left, y), new Point(area.Right, y));
+                dc.DrawText(label, new Point(left - 6 - label.Width, y - label.Height / 2));
+            }
+
+            // HealthWindow timestamps are the ends of intervals, not their starts.
+            int marks = Math.Min(Count - 1, Math.Min(5, (int)(area.Width / 96)));
+            DateTime end = times[Count - 1];
+            for (int i = 0; i <= marks; i++)
+            {
+                double position = marks == 0 ? 1 : (double)i / marks;
+                DateTime when = end.AddTicks(-(long)(Interval.Ticks * Count * (1 - position))).ToLocalTime();
+                var label = Text(when.ToString(when.Second == 0 ? "HH:mm" : "HH:mm:ss"), text);
+                double x = Math.Max(left, Math.Min(area.Right - label.Width, left + area.Width * position - label.Width / 2));
+                dc.DrawText(label, new Point(x, area.Bottom + 6));
+            }
+        }
+
+        private int IndexAt(Point point)
+        {
+            if (area.IsEmpty || !area.Contains(point) || Count == 0) return -1;
+            double position = (point.X - area.Left) / area.Width;
+            int index = stacked ? (int)(position * Count) : (int)Math.Round(position * Count) - 1;
+            return Math.Max(0, Math.Min(Count - 1, index));
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (!pinned.HasValue) Select(IndexAt(e.GetPosition(this)));
+        }
+
+        protected override void OnMouseLeave(MouseEventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (!pinned.HasValue) Select(-1);
+        }
+
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonDown(e);
+            int index = IndexAt(e.GetPosition(this));
+            if (index < 0) return;
+            Focus();
+            Select(pinned.HasValue && index == hover ? -1 : index, true);
+            e.Handled = true;
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (e.Key == Key.Escape) Select(-1, true);
+            else if (Count > 0 && (e.Key == Key.Left || e.Key == Key.Right))
+                Select(hover < 0 ? Count - 1 : Math.Max(0, Math.Min(Count - 1, hover + (e.Key == Key.Left ? -1 : 1))), true);
+            else return;
+            e.Handled = true;
+        }
+
+        private void Select(int index, bool pin = false)
+        {
+            if (pin) pinned = index < 0 ? (DateTime?)null : times[index];
+            if (hover == index) return;
+            hover = index;
+            InvalidateVisual();
+        }
+
+        private void DrawHover(DrawingContext dc, int index)
+        {
+            double x = X(index);
+            var text = Foreground;
+            dc.DrawLine(new Pen(text, 1), new Point(x, area.Top), new Point(x, area.Bottom));
+            double total = Total(index);
+            bool missing = double.IsNaN(total);
+            int rows = stacked && !missing ? labels.Length - hidden.Count : 0;
+            double width = Math.Min(ActualWidth, 185);
+            double rowHeight = Math.Min(18, (ActualHeight - 34) / (rows + 1));
+            double height = 33 + (rows + 1) * rowHeight;
+            double left = x + width + 12 <= ActualWidth ? x + 10 : Math.Max(0, x - width - 10);
+            var box = new Rect(left, 3, width, height);
+            dc.DrawRoundedRectangle((Brush)GetValue(BackgroundProperty), new Pen(Rule, 1), box, 4, 4);
+            dc.DrawText(Text(times[index].ToLocalTime().ToString("HH:mm:ss"), text, true), new Point(left + 9, 9));
+
+            double y = 28;
+            void Row(string label, string value, Brush color)
+            {
+                var number = Text(value, text, color == null);
+                var name = Text(label, text);
+                double start = left + 9;
+                if (color != null)
                 {
-                    group.Label, Seconds = group.Names.Sum(name => bucket.Value.TryGetValue(name, out decimal value) ? value : 0)
-                }).OrderByDescending(x => x.Seconds).ThenBy(x => x.Label, StringComparer.Ordinal).ToArray();
-                if (visible.Length == 0) return null;
-                return bucket.Key.ToString("HH:mm:ss") + " - " + bucket.Key.AddSeconds(ServerHealthWaitHistory.BucketSeconds).ToString("HH:mm:ss")
-                    + " · wait seconds\n" + string.Join("\n", visible.Select(x =>
-                    x.Label + ": " + x.Seconds.ToString("N2")));
-            });
-            return plot;
-        }
+                    dc.DrawRectangle(color, null, new Rect(start, y + 4, 8, 8));
+                    start += 13;
+                }
+                double end = box.Right - number.Width - 9;
+                name.MaxTextWidth = Math.Max(1, end - start - 5);
+                name.MaxLineCount = 1;
+                name.Trimming = TextTrimming.CharacterEllipsis;
+                dc.DrawText(name, new Point(start, y));
+                dc.DrawText(number, new Point(end, y));
+                y += rowHeight;
+            }
 
-        internal static Plot TimeSeries(string title, string units, string[] labels, double[] xs,
-            double[][] values, DateTime now, bool percent = false)
-        {
-            var plot = Create(title, units);
-            TimeAxis(plot);
-            for (int i = 0; i < values.Length; i++)
-                if (xs.Length > 0) Line(plot, xs, values[i], labels[i], i);
-            if (values.Length > 1 && xs.Length > 0) LegendBelow(plot);
-            plot.Axes.SetLimitsX(now.AddMinutes(-15).ToOADate(), now.ToOADate());
-            Action scaleVisible = () =>
-            {
-                double maximum = values.Where((ys, i) => IsSeriesVisible(plot, labels[i])).SelectMany(x => x)
-                    .Where(x => !double.IsNaN(x) && !double.IsInfinity(x)).DefaultIfEmpty(0).Max();
-                plot.Axes.SetLimitsY(0, percent ? 100 : Math.Max(1, maximum * 1.1));
-            };
-            States.GetOrCreateValue(plot).VisibilityChanged = scaleVisible;
-            scaleVisible();
-            if (xs.Length == 0) EmptyMessage(plot, "Collecting samples...");
-            SetHover(plot, point =>
-            {
-                if (xs.Length == 0) return "Collecting samples...";
-                // Clamp to the nearest recorded sample, including a chart's first single sample.
-                int index = Array.BinarySearch(xs, point.X);
-                if (index < 0) index = Math.Min(~index, xs.Length - 1);
-                if (index > 0 && Math.Abs(xs[index - 1] - point.X) < Math.Abs(xs[index] - point.X)) index--;
-                var visible = Enumerable.Range(0, values.Length).Where(i => IsSeriesVisible(plot, labels[i])).ToArray();
-                if (visible.Length == 0) return null;
-                return DateTime.FromOADate(xs[index]).ToString("HH:mm:ss") + "\n" + string.Join("\n", visible.Select(i =>
-                    labels[i] + ": " + (double.IsNaN(values[i][index]) ? "Collecting..." : values[i][index].ToString("N1") + " " + units)));
-            });
-            return plot;
-        }
-
-        internal static void FinishTimeline(Plot plot, Dictionary<double, string> labels)
-        {
-            TimeAxis(plot, "MM-dd HH:mm");
-            plot.Axes.Left.SetTicks(labels.Keys.ToArray(), labels.Values.ToArray());
-            plot.Axes.AutoScale();
-            plot.Axes.SetLimitsY(-0.5, Math.Max(0.5, labels.Count - 0.5));
-            if (labels.Count == 0) EmptyMessage(plot, "No history in this period");
-        }
-
-        internal static void EmptyMessage(Plot plot, string message)
-        {
-            var text = plot.Add.Annotation(message, Alignment.MiddleCenter);
-            text.LabelBackgroundColor = Colors.Transparent;
-            text.LabelBorderWidth = 0;
-            text.LabelShadowColor = Colors.Transparent;
-            States.GetOrCreateValue(plot).ApplyColors.Add(theme => text.LabelFontColor = theme.Foreground);
-        }
-
-        internal static Plot BackupSizes(List<KeyValuePair<string, double>> values)
-        {
-            var plot = Create("Backup sizes (GB)");
-            plot.HideAxesAndGrid();
-            plot.Title("Backup sizes (GB)", 14);
-            var slices = values.Where(x => x.Value > 0).Select((x, i) =>
-                new PieSlice { Value = x.Value, LegendText = x.Key, Label = x.Key + "\n" + x.Value.ToString("N2") + " GB" }).ToList();
-            if (slices.Count == 0) EmptyMessage(plot, "No backups in this period");
+            if (missing) dc.DrawText(Text("No sample", text), new Point(left + 9, y));
             else
             {
-                var pie = plot.Add.Pie(slices);
-                pie.SliceLabelDistance = 1.45;
-                States.GetOrCreateValue(plot).ApplyColors.Add(theme =>
-                {
-                    pie.LineColor = theme.Foreground;
-                    for (int i = 0; i < slices.Count; i++)
-                    {
-                        slices[i].FillColor = theme.HighContrast ? theme.Background : theme.GetColor(i);
-                        slices[i].Fill.Hatch = theme.HighContrast ? Hatch(i) : null;
-                        slices[i].Fill.HatchColor = theme.Foreground;
-                        slices[i].LabelFontColor = theme.Foreground;
-                    }
-                });
-                plot.Axes.AutoScale();
+                if (stacked)
+                    for (int j = 0; j < labels.Length; j++)
+                        if (IsVisibleSeries(j)) Row(labels[j], Value(index, j).ToString("N2"), SeriesBrush(this, j));
+                string suffix = unit.Length > 0 && char.IsLetter(unit[0]) ? " " + unit : unit;
+                Row(stacked ? "Shown" : labels[0], total.ToString("#,0.##") + suffix, null);
             }
-            SetHover(plot, point => string.Join("\n", values.Select(x => x.Key + ": " + x.Value.ToString("N2") + " GB")));
-            return plot;
         }
     }
 }

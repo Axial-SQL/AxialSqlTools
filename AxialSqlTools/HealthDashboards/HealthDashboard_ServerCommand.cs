@@ -1,10 +1,6 @@
 ﻿using System;
 using System.ComponentModel.Design;
-using System.Globalization;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.VisualStudio.Shell;
-using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
 
 namespace AxialSqlTools
@@ -88,17 +84,28 @@ namespace AxialSqlTools
         {
             ThreadHelper.ThrowIfNotOnUIThread();
 
-            int instanceId = ((AxialSqlToolsPackage)package).GetNextToolWindowId();
-
-            // Get the instance number 0 of this tool window. This window is single instance so this instance
-            // is actually the only one.
-            // The last flag is set to true so that if the tool window does not exists it will be created.
-            ToolWindowPane window = this.package.FindToolWindow(typeof(HealthDashboard_Server), instanceId, true);
-            if ((null == window) || (null == window.Frame))
+            // Capture before creating the document. Focus changes during Show must not
+            // silently redirect polling or a diagnostic editor to another connection.
+            ScriptFactoryAccess.ConnectionInfo target;
+            try
             {
-                throw new NotSupportedException("Cannot create tool window");
+                target = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer(inMaster: true);
             }
-            
+            catch (Exception ex)
+            {
+                System.Windows.MessageBox.Show("Cannot read the selected connection. " + MetricsService.ErrorMessage(ex), "Server Health");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(target?.FullConnectionString))
+            {
+                System.Windows.MessageBox.Show("Select a connected SQL Server in Object Explorer.", "Server Health");
+                return;
+            }
+
+            int id = ((AxialSqlToolsPackage)package).GetNextToolWindowId();
+            var window = package.FindToolWindow(typeof(HealthDashboard_Server), id, true) as HealthDashboard_Server;
+            if (window?.Frame == null) throw new NotSupportedException("Cannot create the Server Health window.");
+            window.Initialize(target);
             ToolWindowDisplay.ShowAsDocument(window);
         }
     }
