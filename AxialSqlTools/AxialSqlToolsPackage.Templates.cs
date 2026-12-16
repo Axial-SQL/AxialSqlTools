@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.ComponentModel.Design;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using System.Windows.Threading;
 using Task = System.Threading.Tasks.Task;
 
 namespace AxialSqlTools
@@ -68,7 +69,7 @@ namespace AxialSqlTools
             }
         }
 
-        private async Task WaitForTemplatesUiAccessAsync()
+        private async Task WaitForTemplatesUiAccessAsync(bool yieldFirst = false)
         {
             await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
             if (_templateShell == null)
@@ -80,6 +81,9 @@ namespace AxialSqlTools
                 await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
                 _templateShell = shell;
             }
+            // Service acquisition and discovery already ran asynchronously.
+            // Only a batch boundary needs to give up another dispatcher turn.
+            if (!yieldFirst && CanAccessTemplatesUi()) return;
             await QueryTemplateUiGate.WaitAsync(YieldToTemplateUiAsync, CanAccessTemplatesUi,
                 token => Task.Delay(250, token), DisposalToken);
         }
@@ -87,10 +91,14 @@ namespace AxialSqlTools
         private async Task YieldToTemplateUiAsync()
         {
             DisposalToken.ThrowIfCancellationRequested();
-            // A timed pause lets input/painting run between normal-priority batches.
-            // Task.Yield alone can repeatedly queue work ahead of user input.
-            // No continuation depends on the shell entering idle or a menu opening.
-            await Task.Delay(1, DisposalToken);
+            // Give queued input and painting a turn without paying a Windows
+            // timer tick for every batch. Never create a dispatcher on a worker.
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
+            var dispatcher = Dispatcher.FromThread(System.Threading.Thread.CurrentThread);
+            if (dispatcher != null)
+                await dispatcher.InvokeAsync(() => { }, DispatcherPriority.Input, DisposalToken).Task;
+            else
+                await Task.Delay(1, DisposalToken);
             await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
         }
 
@@ -116,15 +124,27 @@ namespace AxialSqlTools
             _logger?.Info("Query templates: normal-priority UI worker started.");
             try
             {
-                await WaitForTemplatesUiAccessAsync();
-                string folder = SettingsManager.GetTemplatesFolder();
-                _logger?.Info("Query templates: discovery started for {0}.", folder);
-                // Complete discovery before touching the working menu. No file
-                // contents are read until the user selects a script.
-                var catalog = await Task.Run(() => QueryTemplateCatalog.Load(folder, DisposalToken), DisposalToken);
-                // A Connect dialog can open while filesystem discovery runs.
-                await WaitForTemplatesUiAccessAsync();
-                _logger?.Info("Query templates: discovered {0} scripts in {1} ms; preparing menu.", catalog.FileCount, elapsed.ElapsedMilliseconds);
+                // Settings and filesystem access need no shell services. Use the
+                // time while Connect is open to discover scripts in the background.
+                var token = DisposalToken;
+                string folder = null;
+                QueryTemplateCatalog catalog;
+                try
+                {
+                    catalog = await Task.Run(() =>
+                    {
+                        folder = SettingsManager.GetTemplatesFolder();
+                        _logger?.Info("Query templates: discovery started for {0}.", folder);
+                        return QueryTemplateCatalog.Load(folder, token);
+                    }, token);
+                    _logger?.Info("Query templates: discovered {0} scripts in {1} ms.", catalog.FileCount, elapsed.ElapsedMilliseconds);
+                }
+                finally
+                {
+                    // A discovery error also needs safe access to publish status.
+                    // Cancellation must never wait for a modal window to close.
+                    await WaitForTemplatesUiAccessAsync();
+                }
                 if (!string.Equals(folder, SettingsManager.GetTemplatesFolder(), StringComparison.OrdinalIgnoreCase))
                 {
                     TemplateRefreshMessage = "The templates folder changed during discovery. Use Refresh Templates to load the new folder.";
@@ -134,7 +154,7 @@ namespace AxialSqlTools
 
                 await EnsureTemplatesMenuAsync();
                 var uiBatcher = new QueryTemplateUiBatcher(CanAccessTemplatesUi,
-                    token => WaitForTemplatesUiAccessAsync(), () => elapsed.ElapsedMilliseconds);
+                    cancellation => WaitForTemplatesUiAccessAsync(yieldFirst: true), () => elapsed.ElapsedMilliseconds);
                 Func<Task> beforeUiOperation = () => uiBatcher.CheckpointAsync(DisposalToken);
                 var warnings = new List<string>(catalog.Warnings);
                 int failures = 0;
@@ -149,7 +169,9 @@ namespace AxialSqlTools
                     },
                     new CommandID(RefreshTemplatesCommand.CommandSet, RefreshTemplatesCommand.CommandId),
                     new CommandID(OpenTemplatesFolderCommand.CommandSet, OpenTemplatesFolderCommand.CommandId),
-                    warnings, beforeUiOperation, DisposalToken);
+                    warnings, beforeUiOperation, DisposalToken,
+                    () => _logger?.Info("Query templates: root menu processed in {0} ms, including {1} ms of menu work.",
+                        elapsed.ElapsedMilliseconds, elapsed.ElapsedMilliseconds - menuStartedAt));
                 // Prune handlers only after reconciliation. An unreadable branch
                 // contributes its retained registrations to the active set.
                 try
@@ -168,6 +190,7 @@ namespace AxialSqlTools
                 if (menuResult.HasChanges)
                 {
                     await beforeUiOperation();
+                    await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
                     var shell = GetGlobalService(typeof(SVsUIShell)) as IVsUIShell;
                     // Request deferred status only after a change. A no-change
                     // refresh must not trigger SSMS-wide command queries either.
@@ -193,6 +216,7 @@ namespace AxialSqlTools
             catch (Exception ex)
             {
                 await JoinableTaskFactory.SwitchToMainThreadAsync();
+                if (DisposalToken.IsCancellationRequested) return false;
                 TemplateRefreshMessage = "Could not refresh query templates: " + ex.Message;
                 _logger?.Error(ex, "Query templates refresh failed after {0} ms.", elapsed.ElapsedMilliseconds);
                 SetTemplateStatus(TemplateRefreshMessage);
@@ -202,7 +226,7 @@ namespace AxialSqlTools
 
         private async Task EnsureTemplatesMenuAsync()
         {
-            await WaitForTemplatesUiAccessAsync();
+            await JoinableTaskFactory.SwitchToMainThreadAsync(DisposalToken);
             if (m_plugin == null)
             {
                 var application = await GetServiceAsync(typeof(DTE)) as DTE2;
@@ -219,7 +243,6 @@ namespace AxialSqlTools
 
             // Resolve the VSCT-owned root on every attempt. A detached replacement
             // or an old COM reference cannot populate the visible toolbar menu.
-            await WaitForTemplatesUiAccessAsync();
             m_commandBarQueryTemplates = m_plugin.GetCommandBar(RefreshTemplatesCommand.CommandSet, 0x1100);
             if (m_commandRegistry == null)
                 m_commandRegistry = new CommandRegistry(m_plugin, m_commandBarQueryTemplates,

@@ -13,6 +13,13 @@ internal static partial class CommandRegistrationTests
     private static void RunReconciliationTests()
     {
         Run("Unchanged refresh preserves root and nested native objects without any native writes", UnchangedReconciliationIsReadOnly);
+        Run("Root scripts are usable before nested commands register on startup and restart", RootScriptsReadyBeforeNestedRegistration);
+        Run("Unchanged catalog repairs stale native metadata and icons in place", ReconciliationRepairsNativeProperties);
+        Run("A duplicate replacing a different button with no count change is repaired", ReconciliationRepairsSameCountReplacement);
+        Run("A missing command callback is restored without replacing native buttons", ReconciliationRestoresMissingCallback);
+        Run("A previous package's callback is replaced once and unrelated handlers survive", ReconciliationReplacesStaleCallback);
+        Run("A conflicting native ID cannot hijack another script's handler", ReconciliationRejectsIdentityCollision);
+        Run("An interrupted cold refresh stops at the next checkpoint and retains published buttons on retry", ReconciliationColdCancellation);
         Run("Adding one nested script creates only that button and command", ReconciliationAddsOneScript);
         Run("Removing one nested script deletes only that button and command", ReconciliationRemovesOneScript);
         Run("Renaming and moving scripts preserve all unaffected native objects and click paths", ReconciliationRenameAndMove);
@@ -30,6 +37,211 @@ internal static partial class CommandRegistrationTests
         Run("A native child snapshot failure keeps existing subtree handlers alive", ReconciliationChildSnapshotFailure);
         Run("A successfully identified unbound legacy control does not block a new script", ReconciliationUnboundLegacyControl);
         Run("Large incremental refresh preserves retained controls and inserts a sorted prefix with linear native work", ReconciliationLargeSortedDelta);
+    }
+
+    private static void RootScriptsReadyBeforeNestedRegistration()
+    {
+        using (var test = IncrementalFixture.Create())
+        {
+            test.Write("z-root.sql", "second root");
+            var names = new HashSet<string> { test.ScriptName("root.sql"), test.ScriptName("z-root.sql") };
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (pass > 0)
+                {
+                    test.Native = new Fixture(test.Native.App, test.Native.Bar, test.Native.Group);
+                    test.Handlers.Clear();
+                }
+                bool inspected = false;
+                test.Native.MenuService.WhileAdding = command =>
+                {
+                    if (inspected) return;
+                    var id = command.CommandID;
+                    var named = test.Native.App.Commands.GetByIdentity(id.Guid.ToString("B"), id.ID);
+                    if (names.Contains(named.Name)) return;
+                    inspected = true;
+                    var rootButtons = test.Native.Bar.Controls.OfType<CommandBarButton>().Skip(2).ToArray();
+                    Equal(2, rootButtons.Length);
+                    Assert(rootButtons.All(button => button.Visible && button.Enabled && button.Picture != null),
+                        "A root button was not usable before the first nested command registered.");
+                    test.Click("root.sql", "root original");
+                    test.Click("z-root.sql", "second root");
+                };
+                Equal(5, test.RefreshSuccessfully().Loaded);
+                Assert(inspected, "The test did not intercept the first nested registration.");
+                Equal("Common,Other,root.sql,z-root.sql",
+                    string.Join(",", test.Native.Bar.Controls.Skip(2).Select(control => control.Caption)));
+                test.Click("Common/Nested/b.sql", "b original");
+            }
+        }
+    }
+
+    private static void ReconciliationRepairsNativeProperties()
+    {
+        using (var test = IncrementalFixture.Create())
+        {
+            test.RefreshSuccessfully();
+            var before = new NativeTreeSnapshot(test.Native);
+            string rootName = test.ScriptName("root.sql");
+            string childName = test.ScriptName("Common/Nested/b.sql");
+            var root = (CommandBarButton)before.Controls[rootName];
+            var child = (CommandBarButton)before.Controls[childName];
+            root.Picture = null;
+            root.Style = MsoButtonStyle.msoButtonAutomatic;
+            root.Caption = "wrong.sql";
+            root.TooltipText = "wrong path";
+            root.Visible = root.Enabled = false;
+            child.Picture = new stdole.StdPicture { Type = 0 };
+            NativeMutationLog.Reset();
+            var result = test.RefreshSuccessfully();
+            Equal(2, result.Repaired);
+            Equal(2, NativeMutationLog.PictureWrites);
+            Equal(1, NativeMutationLog.StyleWrites);
+            Equal(0, NativeMutationLog.ControlInsertions);
+            Equal(0, NativeMutationLog.ControlDeletes);
+            Equal(0, NativeMutationLog.CommandAdds);
+            Equal(0, NativeMutationLog.CommandDeletes);
+            var after = new NativeTreeSnapshot(test.Native);
+            Assert(ReferenceEquals(root, after.Controls[rootName]) && ReferenceEquals(child, after.Controls[childName]),
+                "Repair replaced a button instead of repairing it in place.");
+            AssertRetained(before, after, rootName, childName);
+            Assert(root.Picture?.Type > 0 && child.Picture?.Type > 0 && root.Visible && root.Enabled,
+                "Missing images or stale status survived a refresh.");
+            Equal(MsoButtonStyle.msoButtonIconAndCaption, root.Style);
+            Equal("root.sql", root.Caption);
+            Equal(test.PathFor("root.sql"), root.TooltipText);
+            test.Click("root.sql", "root original");
+            test.Click("Common/Nested/b.sql", "b original");
+        }
+    }
+
+    private static void ReconciliationRepairsSameCountReplacement()
+    {
+        using (var test = IncrementalFixture.CreateFlat(3))
+        {
+            test.RefreshSuccessfully();
+            var before = new NativeTreeSnapshot(test.Native);
+            string missing = test.ScriptName("retained-0001.sql");
+            before.Controls[missing].Delete();
+            var donor = test.Native.App.Commands.Item(test.ScriptName("retained-0000.sql"), -1);
+            var duplicate = (CommandBarControl)donor.AddControl(test.Native.Bar, 4);
+            duplicate.Caption = "retained-0001.sql";
+            Equal(5, test.Native.Bar.Controls.Count);
+            NativeMutationLog.Reset();
+            Equal(3, test.RefreshSuccessfully().Loaded);
+            Equal(1, NativeMutationLog.ControlDeletes);
+            Equal(1, NativeMutationLog.ControlInsertions);
+            Equal(0, NativeMutationLog.CommandAdds);
+            Equal(0, NativeMutationLog.CommandDeletes);
+            Assert(duplicate.Deleted, "A duplicate native binding survived a same-count replacement.");
+            AssertRetained(before, new NativeTreeSnapshot(test.Native), missing);
+            Equal("retained-0001.sql", test.Native.Bar.Controls[4].Caption);
+            test.Click("retained-0001.sql", "retained 1");
+        }
+    }
+
+    private static void ReconciliationRestoresMissingCallback()
+    {
+        using (var test = IncrementalFixture.Create())
+        {
+            test.RefreshSuccessfully();
+            var before = new NativeTreeSnapshot(test.Native);
+            string name = test.ScriptName("Common/Nested/b.sql");
+            var lost = test.Native.Command(name);
+            test.Native.MenuService.RemoveCommand(lost);
+            int attachments = 0;
+            test.Native.MenuService.WhileAdding = command => { Equal(lost.CommandID, command.CommandID); attachments++; };
+            test.Native.App.Commands.ItemCalls = 0;
+            NativeMutationLog.Reset();
+            var result = test.RefreshSuccessfully();
+            Equal(1, attachments);
+            Assert(result.HasChanges, "A restored callback did not request command status refresh.");
+            Assert(test.Native.App.Commands.ItemCalls <= 1, "Restoring a callback looked up unrelated commands.");
+            AssertNoNativeMutations();
+            AssertRetained(before, new NativeTreeSnapshot(test.Native));
+            test.Click("Common/Nested/b.sql", "b original");
+            test.Click("root.sql", "root original");
+            Assert(!test.RefreshSuccessfully().HasChanges, "Refresh reattached a healthy callback.");
+            Equal(1, attachments);
+        }
+    }
+
+    private static void ReconciliationReplacesStaleCallback()
+    {
+        using (var test = IncrementalFixture.Create())
+        {
+            test.RefreshSuccessfully();
+            var before = new NativeTreeSnapshot(test.Native);
+            var service = test.Native.MenuService;
+            var root = test.Native.Command(test.ScriptName("root.sql"));
+            var unaffected = test.Native.Command(test.ScriptName("Other/c.sql"));
+            service.RemoveCommand(root);
+            int staleClicks = 0;
+            var stale = new Microsoft.VisualStudio.Shell.OleMenuCommand((sender, args) => staleClicks++, root.CommandID);
+            service.AddCommand(stale);
+            NativeMutationLog.Reset();
+            service.FindCalls = 0;
+            Equal(1, test.RefreshSuccessfully().AttachedHandlers);
+            Equal(1, service.FindCalls);
+            AssertNoNativeMutations();
+            AssertRetained(before, new NativeTreeSnapshot(test.Native));
+            Assert(ReferenceEquals(unaffected, test.Native.Command(test.ScriptName("Other/c.sql"))),
+                "Recovering a stale callback replaced an unrelated handler.");
+            test.Click("root.sql", "root original");
+            Equal(0, staleClicks);
+            Assert(!test.RefreshSuccessfully().HasChanges, "Stale callback recovery did not converge.");
+        }
+    }
+
+    private static void ReconciliationRejectsIdentityCollision()
+    {
+        using (var test = IncrementalFixture.CreateFlat(2))
+        {
+            test.RefreshSuccessfully();
+            var before = new NativeTreeSnapshot(test.Native);
+            var script = test.Native.Command(test.ScriptName("retained-0000.sql"));
+            test.Write("collision.sql", "must not take over");
+            var collisionName = test.ScriptName("collision.sql");
+            test.Native.App.Commands.Add(collisionName, test.Native.Group, script.CommandID.ID);
+            NativeMutationLog.Reset();
+            Assert(test.Refresh().Failures > 0, "Duplicate native ID was accepted.");
+            AssertNoNativeMutations();
+            AssertRetained(before, new NativeTreeSnapshot(test.Native));
+            test.Click("retained-0000.sql", "retained 0");
+            test.Native.App.Commands.Item(collisionName, -1).Delete();
+            Equal(3, test.RefreshSuccessfully().Loaded);
+            test.Click("collision.sql", "must not take over");
+        }
+    }
+
+    private static void ReconciliationColdCancellation()
+    {
+        const int count = 64;
+        const int completed = 5;
+        using (var test = IncrementalFixture.CreateFlat(count))
+        using (var cancellation = new CancellationTokenSource())
+        {
+            var catalog = QueryTemplateCatalog.Load(test.Root, CancellationToken.None);
+            NativeMutationLog.Reset();
+            Func<Task> gate = () =>
+            {
+                if (NativeMutationLog.ControlInsertions >= completed) cancellation.Cancel();
+                return Task.CompletedTask;
+            };
+            Throws<OperationCanceledException>(() => test.Refresh(catalog, gate, cancellation.Token));
+            Equal(completed, NativeMutationLog.ControlInsertions);
+            Equal(completed, NativeMutationLog.CommandAdds);
+            Equal(0, NativeMutationLog.ControlDeletes);
+            var before = new NativeTreeSnapshot(test.Native);
+            NativeMutationLog.Reset();
+            Equal(count, test.RefreshSuccessfully().Loaded);
+            Equal(count - completed, NativeMutationLog.ControlInsertions);
+            Equal(count - completed, NativeMutationLog.CommandAdds);
+            Equal(0, NativeMutationLog.ControlDeletes);
+            AssertRetained(before, new NativeTreeSnapshot(test.Native));
+            test.Click("retained-0000.sql", "retained 0");
+            test.Click("retained-0063.sql", "retained 63");
+        }
     }
 
     private static void UnchangedReconciliationIsReadOnly()
@@ -64,6 +276,7 @@ internal static partial class CommandRegistrationTests
             Equal(5, result.Loaded);
             Equal(1, NativeMutationLog.CommandAdds);
             Equal(1, NativeMutationLog.ControlInsertions);
+            Equal(0, NativeMutationLog.PictureConversions);
             Equal(1, NativeMutationLog.PictureWrites);
             Equal(0, NativeMutationLog.ControlDeletes);
             Equal(0, NativeMutationLog.CommandDeletes);
@@ -506,6 +719,7 @@ internal static partial class CommandRegistrationTests
     private static void AssertNoNativeMutations()
     {
         Equal(0, NativeMutationLog.PropertyWrites);
+        Equal(0, NativeMutationLog.PictureConversions);
         Equal(0, NativeMutationLog.PictureWrites);
         Equal(0, NativeMutationLog.StyleWrites);
         Equal(0, NativeMutationLog.ControlInsertions);
@@ -608,9 +822,11 @@ internal static partial class CommandRegistrationTests
             File.WriteAllText(path, contents);
         }
 
-        internal QueryTemplateReconcileResult Refresh(QueryTemplateCatalog catalog = null)
+        internal QueryTemplateReconcileResult Refresh(QueryTemplateCatalog catalog = null,
+            Func<Task> beforeUiOperation = null, CancellationToken cancellationToken = default(CancellationToken))
         {
-            catalog = catalog ?? QueryTemplateCatalog.Load(Root, CancellationToken.None);
+            catalog = catalog ?? QueryTemplateCatalog.Load(Root, cancellationToken);
+            beforeUiOperation = beforeUiOperation ?? (() => Task.CompletedTask);
             Warnings = new List<string>(catalog.Warnings);
             var result = QueryTemplateMenuControls.ReconcileAsync(catalog.Root, Native.Bar, Native.Plugin, Native.Registry,
                 file =>
@@ -618,14 +834,15 @@ internal static partial class CommandRegistrationTests
                     var handler = new FileReadingHandler(Native.Plugin, file);
                     Handlers[file.CommandName] = handler;
                     return handler;
-                }, RefreshId, OpenFolderId, Warnings, () => Task.CompletedTask, CancellationToken.None).GetAwaiter().GetResult();
+                }, RefreshId, OpenFolderId, Warnings, beforeUiOperation, cancellationToken).GetAwaiter().GetResult();
             // Use the production reconciliation result for the package's second
             // phase. Never independently derive which handlers should survive.
             try
             {
                 Native.Registry.RemoveUnusedCommandsAsync(result.ActiveCommandNames,
-                    () => Task.CompletedTask, CancellationToken.None).GetAwaiter().GetResult();
+                    beforeUiOperation, cancellationToken).GetAwaiter().GetResult();
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 result.Failures++;
@@ -680,12 +897,11 @@ internal static partial class CommandRegistrationTests
     {
         private readonly string _unreadable;
         internal UnreadableFolderFileSystem(string unreadable) { _unreadable = unreadable; }
-        public string[] GetDirectories(string path)
+        public IEnumerable<FileSystemInfo> EnumerateEntries(string path)
         {
             if (path == _unreadable) throw new UnauthorizedAccessException("Temporary templates share access failure.");
-            return Directory.GetDirectories(path);
+            return new DirectoryInfo(path).EnumerateFileSystemInfos();
         }
-        public string[] GetFiles(string path) => Directory.GetFiles(path);
-        public FileAttributes GetAttributes(string path) => File.GetAttributes(path);
+        public FileAttributes GetAttributes(DirectoryInfo directory) => directory.Attributes;
     }
 }

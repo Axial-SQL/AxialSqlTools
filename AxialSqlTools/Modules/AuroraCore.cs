@@ -32,6 +32,7 @@ namespace Aurora
         private readonly IVsProfferCommands3 _proffer;
         private readonly OleMenuCommandService _menuService;
         private readonly ImageList _icons;
+        private readonly Dictionary<int, StdPicture> _templatePictures = new Dictionary<int, StdPicture>();
         private readonly string _panelName;
         private readonly string _connectPath;
         private readonly Action<Exception, string> _warning;
@@ -72,6 +73,20 @@ namespace Aurora
         }
 
         internal void ReportWarning(Exception exception, string message) => _warning?.Invoke(exception, message);
+
+        internal StdPicture GetTemplatePicture(int index)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            // The template image list is fixed for this package instance.
+            // Convert each icon once, and release the ImageList's bitmap copy.
+            if (!_templatePictures.TryGetValue(index, out var picture) || picture == null || picture.Type <= 0)
+            {
+                using (var image = _icons.Images[index])
+                    picture = ImageConverter.LoadPictureFromImage(image);
+                _templatePictures[index] = picture;
+            }
+            return picture;
+        }
 
         public CommandBar GetCommandBar(Guid commandGroup, int commandId)
         {
@@ -315,14 +330,18 @@ namespace Aurora
                 throw new InvalidOperationException("SSMS attached the template button to the wrong command: " + Name);
             }
 
-            // Tag is not used by Visual Studio and must never identify controls.
-            btn.Caption = Name;
-            btn.TooltipText = Tooltip;
-            btn.Visible = true;
-            btn.Enabled = vsCmd.Enabled;
-            // Restored controls can lose their image. Reapply it on each refresh,
-            // but a cosmetic COM failure must not disable a valid script command.
-            try { AssignIcon(btn, ScriptIconIndex); }
+            InitializeTemplateControl(btn, vsCmd);
+        }
+
+        internal void InitializeTemplateControl(CommandBarButton button, OleMenuCommand command)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            // A newly inserted button has no extension state worth reading.
+            button.Caption = Name;
+            button.TooltipText = Tooltip;
+            button.Visible = true;
+            button.Enabled = command.Enabled;
+            try { AssignIcon(button, ScriptIconIndex); }
             catch (Exception ex) { _plugin.ReportWarning(ex, "Could not set the icon for template '" + Name + "'."); }
         }
 
@@ -341,7 +360,7 @@ namespace Aurora
                 var picture = button.Picture;
                 if (picture == null || picture.Type <= 0)
                 {
-                    button.Picture = ImageConverter.LoadPictureFromImage(_plugin.Icons.Images[ScriptIconIndex]);
+                    button.Picture = _plugin.GetTemplatePicture(ScriptIconIndex);
                     repaired = true;
                 }
                 if (button.Style != MsoButtonStyle.msoButtonIconAndCaption)
@@ -356,7 +375,8 @@ namespace Aurora
 
         protected void AssignIcon(CommandBarButton target, int idx)
         {
-            target.Picture = ImageConverter.LoadPictureFromImage(_plugin.Icons.Images[idx]);
+            ThreadHelper.ThrowIfNotOnUIThread();
+            target.Picture = _plugin.GetTemplatePicture(idx);
             target.Style = MsoButtonStyle.msoButtonIconAndCaption;
         }
 
@@ -387,7 +407,7 @@ namespace Aurora
     }
 
     //---- Registers commands and (re)adds GUI controls
-    public class CommandRegistry
+    public class CommandRegistry : IDisposable
     {
         private readonly Plugin _plugin;
         private readonly CommandBar _toolbar;
@@ -404,6 +424,24 @@ namespace Aurora
             _toolbar = toolbar;
             _pkgGuid = packageGuid;
             _cmdSet = cmdGroupGuid;
+            _plugin.MenuCommandService.MenuCommandsChanged += OnMenuCommandsChanged;
+        }
+
+        public void Dispose()
+        {
+            _plugin.MenuCommandService.MenuCommandsChanged -= OnMenuCommandsChanged;
+        }
+
+        // A restored native control can outlive its managed callback. Invalidate
+        // just that binding instead of calling FindCommand for every cache hit.
+        private void OnMenuCommandsChanged(object sender, MenuCommandsChangedEventArgs e)
+        {
+            if (e?.ChangeType != MenuCommandsChangedType.CommandRemoved) return;
+            var identity = e.Command?.CommandID;
+            if (identity == null || identity.Guid != _cmdSet) return;
+            var id = (uint)identity.ID;
+            if (_commands.TryGetValue(id, out var owned) && ReferenceEquals(owned, e.Command))
+                _commands.Remove(id);
         }
 
         public void RegisterCommand(
@@ -435,29 +473,29 @@ namespace Aurora
 
         }
 
-        internal bool IsTemplateCommandCached(string canonicalName) => _registrations.ContainsKey(canonicalName);
-
-        internal TemplateCommandRegistration EnsureTemplateCommand(string canonicalName, string fullPath,
-            Func<CommandBase> createHandler, bool forceLookup = false)
+        internal TemplateCommandRegistration EnsureTemplateCommand(AxialSqlTools.QueryTemplateFile file,
+            Func<AxialSqlTools.QueryTemplateFile, CommandBase> createHandler, out bool attached, bool forceLookup = false)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            if (!forceLookup && _registrations.TryGetValue(canonicalName, out var cached))
+            _registrations.TryGetValue(file.CommandName, out var cached);
+            attached = cached == null || !_commands.TryGetValue((uint)cached.Identity.ID, out var owned)
+                || !ReferenceEquals(owned, cached.Command);
+            bool samePath = cached != null && string.Equals(cached.FullPath, file.FullPath, StringComparison.Ordinal);
+            if (!forceLookup && !attached)
             {
-                if (!string.Equals(cached.FullPath, fullPath, StringComparison.Ordinal))
+                if (!samePath)
                 {
                     // Path hashes are case insensitive, but a case-only rename
                     // still updates the visible name and the path used on click.
-                    var replacement = createHandler();
-                    cached = new TemplateCommandRegistration(cached.NativeCommand, cached.Command, replacement, fullPath);
-                    _registrations[canonicalName] = cached;
+                    var replacement = createHandler(file);
+                    cached = new TemplateCommandRegistration(cached.NativeCommand, cached.Command, replacement, file.FullPath);
+                    _registrations[file.CommandName] = cached;
                     _byId[(uint)cached.Identity.ID] = replacement;
                 }
                 UpdateStatus((uint)cached.Identity.ID, cached.Command);
                 return cached;
             }
-            var handler = _registrations.TryGetValue(canonicalName, out cached)
-                && string.Equals(cached.FullPath, fullPath, StringComparison.Ordinal) ? cached.Handler : createHandler();
-            return RegisterNativeCommand(handler, fullPath);
+            return RegisterNativeCommand(samePath ? cached.Handler : createHandler(file), file.FullPath);
         }
 
         internal IEnumerable<string> GetCommandNamesUnderFolder(string fullPath)
@@ -526,6 +564,30 @@ namespace Aurora
                 throw new InvalidOperationException("SSMS did not register template command " + handler.CanonicalName);
             uint cmdId = (uint)registeredId;
 
+            // Validate the new ID before detaching any previous working binding.
+            if (_byId.TryGetValue(cmdId, out var current)
+                && !string.Equals(current.CanonicalName, handler.CanonicalName, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("SSMS assigned two template commands the same identity: " + handler.CanonicalName);
+
+            // SSMS can query status synchronously during AddCommand. Publish
+            // provisionally, but keep the previous working ID until this succeeds.
+            _byId[cmdId] = handler;
+            OleMenuCommand ole;
+            try
+            {
+                if (_commands.TryGetValue(cmdId, out ole))
+                    UpdateStatus(cmdId, ole);
+                else
+                    ole = AttachCallback(cmdId, new CommandID(commandGroup, registeredId));
+            }
+            catch
+            {
+                if (current == null) _byId.Remove(cmdId);
+                else _byId[cmdId] = current;
+                throw;
+            }
+
+            _commands[cmdId] = ole;
             if (_registrations.TryGetValue(handler.CanonicalName, out var previous)
                 && previous.Identity.ID != registeredId)
             {
@@ -533,34 +595,47 @@ namespace Aurora
                 _commands.Remove((uint)previous.Identity.ID);
                 _byId.Remove((uint)previous.Identity.ID);
             }
-
-            // 2) Get or create the OleMenuCommand
-            var menuSvc = _plugin.MenuCommandService;
-            var cmdID = new CommandID(commandGroup, registeredId);
-            var ole = menuSvc.FindCommand(cmdID) as OleMenuCommand;
-            if (ole != null && (!_commands.TryGetValue(cmdId, out var ownedOle) || !ReferenceEquals(ole, ownedOle)))
-            {
-                // A new registry must own its callbacks, even when the host
-                // retained a previous package instance's command service entry.
-                menuSvc.RemoveCommand(ole);
-                ole = null;
-            }
-            // SSMS can query status while AddCommand or Command.AddControl runs.
-            // Publish the handler before making its control visible.
-            _byId[cmdId] = handler;
-            if (ole == null)
-            {
-                ole = new OleMenuCommand((s, e) => Invoke(cmdId), cmdID);
-                ole.BeforeQueryStatus += (s, e) => UpdateStatus(cmdId, ole);
-                UpdateStatus(cmdId, ole);
-                menuSvc.AddCommand(ole);
-            }
-            UpdateStatus(cmdId, ole);
-            _commands[cmdId] = ole;
             var registration = new TemplateCommandRegistration(registered, ole, handler, fullPath);
             _registrations[handler.CanonicalName] = registration;
             return registration;
+        }
 
+        private OleMenuCommand AttachCallback(uint id, CommandID identity)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var service = _plugin.MenuCommandService;
+            var command = new OleMenuCommand((s, e) => Invoke(id), identity);
+            command.BeforeQueryStatus += (s, e) => UpdateStatus(id, command);
+            UpdateStatus(id, command);
+
+            // AddCommand already scans this command group for duplicates. Search
+            // again only to recover a callback left by a previous package instance.
+            OleMenuCommand stale = null;
+            try
+            {
+                try { service.AddCommand(command); }
+                catch (ArgumentException)
+                {
+                    stale = service.FindCommand(identity) as OleMenuCommand;
+                    if (stale == null || ReferenceEquals(stale, command) || !identity.Equals(stale.CommandID)) throw;
+                    service.RemoveCommand(stale);
+                    service.AddCommand(command);
+                }
+                return command;
+            }
+            catch
+            {
+                // An event subscriber can fail after the service added the
+                // callback. Never leave a half-published command on the menu.
+                try
+                {
+                    if (ReferenceEquals(service.FindCommand(identity), command)) service.RemoveCommand(command);
+                    if (stale != null && !ReferenceEquals(stale, command) && service.FindCommand(identity) == null)
+                        service.AddCommand(stale);
+                }
+                catch (Exception ex) { _plugin.ReportWarning(ex, "Could not restore a template callback after registration failed."); }
+                throw;
+            }
         }
 
         public async Task RemoveUnusedCommandsAsync(ISet<string> activeNames, Func<Task> beforeUiOperation,

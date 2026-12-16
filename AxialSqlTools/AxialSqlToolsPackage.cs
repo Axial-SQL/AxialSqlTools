@@ -314,6 +314,7 @@ namespace AxialSqlTools
             {
                 _distributedAgDashboardCommand?.Dispose();
                 _jobQuickViewCommand?.Dispose();
+                m_commandRegistry?.Dispose();
                 _templateIcons?.Dispose();
                 UpdateChecker.LaunchDeferredUpdateOnClose();
             }

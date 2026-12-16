@@ -170,7 +170,9 @@ namespace Microsoft.VisualStudio.CommandBars
     // value. Reconciliation must preserve controls, not just their final count.
     public static class NativeMutationLog
     {
+        public static int PropertyReads;
         public static int PropertyWrites;
+        public static int PictureConversions;
         public static int PictureWrites;
         public static int StyleWrites;
         public static int ControlInsertions;
@@ -180,6 +182,7 @@ namespace Microsoft.VisualStudio.CommandBars
         public static int CommandDeletes;
         public static void Reset()
         {
+            PropertyReads = PictureConversions = 0;
             PropertyWrites = PictureWrites = StyleWrites = ControlInsertions = ControlDeletes = BarDeletes = 0;
             CommandAdds = CommandDeletes = 0;
         }
@@ -197,10 +200,11 @@ namespace Microsoft.VisualStudio.CommandBars
         public bool ThrowOnTagWrite { get; set; }
         public int PropertyWrites { get; private set; }
         protected void RecordPropertyWrite() { PropertyWrites++; NativeMutationLog.PropertyWrites++; }
-        public string Caption { get => _caption; set { RecordPropertyWrite(); _caption = value; } }
-        public string TooltipText { get => _tooltipText; set { RecordPropertyWrite(); _tooltipText = value; } }
-        public bool Visible { get => _visible; set { RecordPropertyWrite(); _visible = value; } }
-        public bool Enabled { get => _enabled; set { RecordPropertyWrite(); _enabled = value; } }
+        protected static T Read<T>(T value) { NativeMutationLog.PropertyReads++; return value; }
+        public string Caption { get => Read(_caption); set { RecordPropertyWrite(); _caption = value; } }
+        public string TooltipText { get => Read(_tooltipText); set { RecordPropertyWrite(); _tooltipText = value; } }
+        public bool Visible { get => Read(_visible); set { RecordPropertyWrite(); _visible = value; } }
+        public bool Enabled { get => Read(_enabled); set { RecordPropertyWrite(); _enabled = value; } }
         public string NativeGuid { get; set; }
         public int NativeId { get; set; }
         public bool FailCommandInfo { get; set; }
@@ -226,7 +230,7 @@ namespace Microsoft.VisualStudio.CommandBars
         public bool FailPicture { get; set; }
         public stdole.StdPicture Picture
         {
-            get => _picture;
+            get => Read(_picture);
             set
             {
                 PictureWrites++;
@@ -237,7 +241,7 @@ namespace Microsoft.VisualStudio.CommandBars
         }
         public MsoButtonStyle Style
         {
-            get => _style;
+            get => Read(_style);
             set { RecordPropertyWrite(); NativeMutationLog.StyleWrites++; _style = value; }
         }
         public Action<CommandBarButton> Dispatch { get; set; }
@@ -338,6 +342,19 @@ namespace Microsoft.VisualStudio
     }
 }
 
+// System.Design is not available in the portable test host.
+namespace System.ComponentModel.Design
+{
+    public enum MenuCommandsChangedType { CommandAdded, CommandRemoved, CommandChanged }
+    public sealed class MenuCommandsChangedEventArgs : EventArgs
+    {
+        public MenuCommandsChangedEventArgs(MenuCommandsChangedType changeType, MenuCommand command)
+        { ChangeType = changeType; Command = command; }
+        public MenuCommandsChangedType ChangeType { get; }
+        public MenuCommand Command { get; }
+    }
+}
+
 namespace Microsoft.VisualStudio.Shell
 {
     public static class ThreadHelper
@@ -365,15 +382,27 @@ namespace Microsoft.VisualStudio.Shell
     public sealed class OleMenuCommandService
     {
         private readonly Dictionary<CommandID, MenuCommand> _commands = new Dictionary<CommandID, MenuCommand>();
+        public event EventHandler<MenuCommandsChangedEventArgs> MenuCommandsChanged;
         public Action<OleMenuCommand> WhileAdding { get; set; }
+        public int FindCalls { get; set; }
         public int Count => _commands.Count;
-        public MenuCommand FindCommand(CommandID id) { _commands.TryGetValue(id, out var command); return command; }
+        public MenuCommand FindCommand(CommandID id)
+        {
+            FindCalls++;
+            _commands.TryGetValue(id, out var command);
+            return command;
+        }
         public void AddCommand(MenuCommand command)
         {
             _commands.Add(command.CommandID, command);
             WhileAdding?.Invoke((OleMenuCommand)command);
         }
-        public void RemoveCommand(MenuCommand command) => _commands.Remove(command.CommandID);
+        public void RemoveCommand(MenuCommand command)
+        {
+            if (_commands.TryGetValue(command.CommandID, out var existing) && ReferenceEquals(command, existing)
+                && _commands.Remove(command.CommandID))
+                MenuCommandsChanged?.Invoke(this, new MenuCommandsChangedEventArgs(MenuCommandsChangedType.CommandRemoved, command));
+        }
     }
 }
 
@@ -394,13 +423,17 @@ namespace Microsoft.VisualStudio.Shell.Interop
 }
 
 namespace stdole { public sealed class StdPicture { public short Type { get; set; } = 1; } }
-namespace System.Drawing { public class Image { } }
+namespace System.Drawing { public class Image : IDisposable { public void Dispose() { } } }
 namespace System.Windows.Forms
 {
     public class AxHost
     {
         protected AxHost(string id) { }
-        protected static object GetIPictureDispFromPicture(System.Drawing.Image image) => new stdole.StdPicture();
+        protected static object GetIPictureDispFromPicture(System.Drawing.Image image)
+        {
+            NativeMutationLog.PictureConversions++;
+            return new stdole.StdPicture();
+        }
     }
     public sealed class ImageList { public List<System.Drawing.Image> Images { get; } = new List<System.Drawing.Image>(); }
 }

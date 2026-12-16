@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 
 internal static class PackageOrchestrationTests
 {
@@ -21,6 +22,10 @@ internal static class PackageOrchestrationTests
             Run("Actual package refresh leaves unchanged native controls and registrations untouched", UnchangedRefresh);
             Run("Actual package retains its menu when the templates root is unavailable", UnavailableRootRefresh);
             Run("Actual startup makes no native mutations while a modal dialog is open", ModalStartupWaitsSafely);
+            Run("An unavailable folder cannot publish a startup error over Connect", ModalDiscoveryError);
+            Run("A modal dialog opened between batches suspends native work until it closes", ModalBetweenBatches);
+            Run("Disposal at a dispatcher boundary stops further native work", DisposeBetweenBatches);
+            Run("Startup completes if a WPF dispatcher is unavailable", StartupWithoutDispatcher);
             Run("Disposal before the queued startup worker runs completes without native changes", DisposeBeforeWorkerStarts);
             Run("Disposal interrupts a modal startup wait without native changes", DisposeDuringModalWait);
             Console.WriteLine("Passed " + _passed + " actual-package orchestration tests (normal-only fake host).");
@@ -94,11 +99,102 @@ internal static class PackageOrchestrationTests
                 host.Shell.Modal = true;
                 host.Package.StartTemplatesForTest();
                 host.Scheduler.PumpNormalUntil(() => host.Shell.PropertyReads >= 2);
+                Assert(host.Logs.Any(line => line.Contains("discovered 68 scripts")),
+                    "Background discovery waited for the modal dialog to close.");
                 Equal(0, host.NativeMutations);
                 Equal(0, host.UnsafeNativeMutations);
                 Equal(2, host.Root.Controls.Count);
                 Assert(!host.Package.StartupCompletionForTest.IsCompleted, "A modal startup wait completed prematurely.");
                 host.Shell.Modal = false;
+                host.Scheduler.PumpNormalUntil(() => host.Package.StartupCompletionForTest.IsCompleted);
+                host.Package.StartupCompletionForTest.GetAwaiter().GetResult();
+                VerifyCompletedCatalog(host, folder);
+            }
+        });
+    }
+
+    private static void ModalDiscoveryError()
+    {
+        WithCatalog(folder =>
+        {
+            using (var host = new PackageTestHost(Path.Combine(folder, "missing")))
+            using (host.Scheduler.EnterNormalContext())
+            {
+                host.Shell.Modal = true;
+                host.Package.StartTemplatesForTest();
+                host.Scheduler.PumpNormalUntil(() => host.Shell.PropertyReads >= 2);
+                Assert(host.LastStatus == null && !host.Package.StartupCompletionForTest.IsCompleted,
+                    "A discovery error was published over a modal dialog.");
+                host.Shell.Modal = false;
+                host.Scheduler.PumpNormalUntil(() => host.Package.StartupCompletionForTest.IsCompleted);
+                host.Package.StartupCompletionForTest.GetAwaiter().GetResult();
+                Assert(host.LastStatus.StartsWith("Could not refresh query templates", StringComparison.Ordinal),
+                    "The discovery failure was lost after the dialog closed.");
+                Equal(0, host.NativeMutations);
+                Equal(0, host.UpdateRequests.Count);
+            }
+        });
+    }
+
+    private static void ModalBetweenBatches()
+    {
+        WithCatalog(folder =>
+        {
+            using (var host = new PackageTestHost(folder))
+            using (host.Scheduler.EnterNormalContext())
+            {
+                int mutationsBeforeModal = -1;
+                Dispatcher.Active.BeforeNextInput = () =>
+                {
+                    mutationsBeforeModal = host.NativeMutations;
+                    host.Shell.Modal = true;
+                };
+                host.Package.StartTemplatesForTest();
+                host.Scheduler.PumpNormalUntil(() => host.Logs.Any(line => line.Contains("waiting for UI access")));
+                Equal(mutationsBeforeModal, host.NativeMutations);
+                Equal(0, host.UnsafeNativeMutations);
+                Assert(!host.Package.StartupCompletionForTest.IsCompleted, "Startup completed inside a modal dialog.");
+                host.Shell.Modal = false;
+                host.Scheduler.PumpNormalUntil(() => host.Package.StartupCompletionForTest.IsCompleted);
+                host.Package.StartupCompletionForTest.GetAwaiter().GetResult();
+                VerifyCompletedCatalog(host, folder);
+                Assert(Dispatcher.Active.InputPosts >= 2, "Large startup did not return control to the dispatcher.");
+            }
+        });
+    }
+
+    private static void DisposeBetweenBatches()
+    {
+        WithCatalog(folder =>
+        {
+            using (var host = new PackageTestHost(folder))
+            using (host.Scheduler.EnterNormalContext())
+            {
+                int mutations = -1;
+                Dispatcher.Active.BeforeNextInput = () =>
+                {
+                    mutations = host.NativeMutations;
+                    host.Disposal.Cancel();
+                };
+                host.Package.StartTemplatesForTest();
+                host.Scheduler.PumpNormalUntil(() => host.Package.StartupCompletionForTest.IsCompleted);
+                host.Package.StartupCompletionForTest.GetAwaiter().GetResult();
+                Equal(mutations, host.NativeMutations);
+                Equal(0, host.UpdateRequests.Count);
+                Equal(0, host.UnsafeNativeMutations);
+            }
+        });
+    }
+
+    private static void StartupWithoutDispatcher()
+    {
+        WithCatalog(folder =>
+        {
+            using (var host = new PackageTestHost(folder))
+            using (host.Scheduler.EnterNormalContext())
+            {
+                Dispatcher.Active = null;
+                host.Package.StartTemplatesForTest();
                 host.Scheduler.PumpNormalUntil(() => host.Package.StartupCompletionForTest.IsCompleted);
                 host.Package.StartupCompletionForTest.GetAwaiter().GetResult();
                 VerifyCompletedCatalog(host, folder);

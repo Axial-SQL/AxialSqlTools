@@ -52,6 +52,7 @@ internal sealed class PackageTestHost : IDisposable
         Services[typeof(SVsProfferCommands)] = new PackageProffer(this);
         Services[typeof(IMenuCommandService)] = MenuService;
         ThreadHelper.JoinableTaskFactory.Scheduler = Scheduler;
+        System.Windows.Threading.Dispatcher.Active = new System.Windows.Threading.Dispatcher(Scheduler);
         AxialSqlTools.SettingsManager.Folder = folder;
         Package = new AxialSqlTools.AxialSqlToolsPackage(this);
     }
@@ -73,9 +74,48 @@ internal sealed class PackageTestHost : IDisposable
 
     public void Dispose()
     {
+        System.Windows.Threading.Dispatcher.Active = null;
         Disposal.Cancel();
         Disposal.Dispose();
         Scheduler.Dispose();
+    }
+}
+
+// The SSMS worker starts on the normal queue. Between bounded batches WPF
+// can service input, including opening a modal window, without entering idle.
+namespace System.Windows.Threading
+{
+    public enum DispatcherPriority { Input }
+    public sealed class DispatcherOperation
+    {
+        public Task Task { get; set; }
+    }
+
+    internal sealed class Dispatcher
+    {
+        internal static Dispatcher Active;
+        private readonly NormalOnlyScheduler _scheduler;
+        private readonly Thread _owner = Thread.CurrentThread;
+        internal int InputPosts;
+        internal Action BeforeNextInput;
+        internal Dispatcher(NormalOnlyScheduler scheduler) { _scheduler = scheduler; }
+        internal static Dispatcher FromThread(Thread thread) => Active?._owner == thread ? Active : null;
+        internal DispatcherOperation InvokeAsync(Action callback, DispatcherPriority priority, CancellationToken token)
+        {
+            if (priority != DispatcherPriority.Input || Thread.CurrentThread != _owner)
+                throw new InvalidOperationException("Batch continuation was queued at the wrong priority or on the wrong thread.");
+            InputPosts++;
+            var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            _scheduler.Post(() =>
+            {
+                var pending = BeforeNextInput;
+                BeforeNextInput = null;
+                pending?.Invoke();
+                if (token.IsCancellationRequested) completion.TrySetCanceled();
+                else { callback(); completion.TrySetResult(true); }
+            }, VsTaskRunContext.UIThreadNormalPriority);
+            return new DispatcherOperation { Task = completion.Task };
+        }
     }
 }
 

@@ -19,9 +19,72 @@ internal static partial class CommandRegistrationTests
         Run("An unexpected returned native bar is never deleted without verified ownership", UnexpectedReturnedBarIsPreserved);
         Run("Resolved GUI registration preserves overrides and scopes its cached command", ResolvedCommandPreservesVirtualRegistration);
         Run("A native identity change during publication is still rejected", ResolvedCommandStillValidatesNativeBinding);
-        Run("512-script production rendering uses 15 UI yields with linear cold and warm lookups", RendererUsesBatchedUiAccess);
+        Run("512-script append-only rendering uses 15 UI yields with linear cold and warm lookups", RendererUsesBatchedUiAccess);
+        Run("Actual reconciliation bounds UI waits and native reads on startup, refresh, restart and one addition", ReconciliationWorkBudgets);
         Run("Only populated popup branches are enabled before any global UI refresh", PopupStateIsPublishedDirectly);
         Run("Popup activation waits for its final UI checkpoint", PopupActivationAwaitsCheckpoint);
+    }
+
+    private static void ReconciliationWorkBudgets()
+    {
+        const int count = 512;
+        var fixture = new Fixture();
+        AddBuiltIns(fixture);
+        var tree = FlatTree(count);
+        MeasureReconciliation("cold", fixture, tree, existing: 0, maxNamedLookups: 2 * count, maxYields: 16);
+        MeasureReconciliation("unchanged", fixture, tree, existing: count, maxNamedLookups: 0, maxYields: 32);
+        fixture = new Fixture(fixture.App, fixture.Bar, fixture.Group);
+        MeasureReconciliation("restart", fixture, tree, existing: count, maxNamedLookups: count, maxYields: 32);
+        MeasureReconciliation("add one", fixture, FlatTree(count + 1), existing: count, maxNamedLookups: 2, maxYields: 32);
+    }
+
+    private static void MeasureReconciliation(string scenario, Fixture fixture, QueryTemplateFolder tree,
+        int existing, int maxNamedLookups, int maxYields)
+    {
+        // Freeze the clock to isolate operation-limited yields from real elapsed
+        // time. Include the same registry cleanup stage as the package.
+        int checkpoints = 0;
+        var batcher = new QueryTemplateUiBatcher(() => true, token => Task.CompletedTask, () => 0L);
+        Func<Task> gate = () => { checkpoints++; return batcher.CheckpointAsync(CancellationToken.None); };
+        var commands = fixture.App.Commands;
+        var controls = fixture.Bar.Controls;
+        commands.ItemCalls = commands.CommandInfoCallCount = controls.IndexReads = 0;
+        fixture.MenuService.FindCalls = 0;
+        NativeMutationLog.Reset();
+        var warnings = new List<string>();
+        var result = QueryTemplateMenuControls.ReconcileAsync(tree, fixture.Bar, fixture.Plugin, fixture.Registry,
+            file => fixture.Handler(file.CommandName), RefreshId, OpenFolderId, warnings, gate, CancellationToken.None)
+            .GetAwaiter().GetResult();
+        fixture.Registry.RemoveUnusedCommandsAsync(result.ActiveCommandNames, gate, CancellationToken.None)
+            .GetAwaiter().GetResult();
+        Console.WriteLine($"Reconcile {scenario}: {checkpoints} checkpoints, {batcher.YieldCount} yields, " +
+            $"{controls.IndexReads} index reads, {commands.CommandInfoCallCount} identities, " +
+            $"{commands.ItemCalls} named lookups, {NativeMutationLog.PropertyReads} property reads, " +
+            $"{NativeMutationLog.PictureConversions} icon conversions.");
+        Assert(result.Failures == 0 && warnings.Count == 0, string.Join(" | ", warnings));
+        Equal(tree.Files.Count, result.Loaded);
+        Equal(tree.Files.Count, fixture.MenuService.Count);
+        Equal(tree.Files.Count + 2, controls.Count);
+        Equal(0, commands.EnumerationCalls);
+        Equal(0, NativeMutationLog.ControlDeletes);
+        Equal(0, NativeMutationLog.CommandDeletes);
+        int added = tree.Files.Count - existing;
+        Equal(added, NativeMutationLog.CommandAdds);
+        Equal(added, NativeMutationLog.ControlInsertions);
+        Equal(added, NativeMutationLog.PictureWrites);
+        // Both creation cases start with a plugin that has never converted
+        // an icon. The restarted plugin can reuse every persisted picture.
+        Equal(added == 0 ? 0 : 1, NativeMutationLog.PictureConversions);
+        if (added == 0) AssertNoNativeMutations();
+        Assert(commands.ItemCalls <= maxNamedLookups, "Unnecessary command lookups during " + scenario);
+        // AddCommand already checks for duplicate IDs internally in the real
+        // shell. Do not add a second linear group scan before each registration.
+        Equal(0, fixture.MenuService.FindCalls);
+        Assert(controls.IndexReads <= existing + 2, "Repeated native control scan during " + scenario);
+        Assert(commands.CommandInfoCallCount <= tree.Files.Count + 2, "Repeated native identity scan during " + scenario);
+        Assert(NativeMutationLog.PropertyReads <= existing * 6, "Redundant native property reads during " + scenario);
+        Assert(batcher.YieldCount > 0 && batcher.YieldCount <= maxYields, "Unexpected UI wait count during " + scenario);
+        Assert(checkpoints <= 32 * (maxYields + 1), "Too many UI checkpoints during " + scenario);
     }
 
     private static QueryTemplateFolder SiblingTree(int count)
