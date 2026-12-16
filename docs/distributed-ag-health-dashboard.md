@@ -44,7 +44,7 @@ The group name in the distributed configuration identifies each participating AG
 
 The chart uses up to 15 minutes of observations collected in this dashboard session. A new dashboard starts without historical samples. Missing reports, failed reads and long pauses leave gaps. The history has a memory limit, so very large groups or rapid manual refreshes can shorten the displayed interval. Refresh and chart times use the workstation clock. DMV timestamps are shown as returned by SQL Server.
 
-The dashboard follows the SSMS light or dark theme by default. Select the theme button to switch for this pane. Shift-click it to follow SSMS again.
+The dashboard follows the current SSMS theme, including Light, Dark, Blue and custom themes. Theme and Windows High Contrast changes also update open dashboards, including the topology and queue chart. Status icons and text identify health when colors are unavailable.
 
 ## Access and scope
 
@@ -68,6 +68,7 @@ For integration testing, build the VSIX on Windows and open it in SSMS 22.
 - Check regular primary and secondary views, multiple secondaries, a global primary, a forwarder and a participating AG secondary. Compare the displayed role, queue and lag with the exact DMV row.
 - Verify local health during an inbound suspension, a missing physical report, a disconnection and a role reversal. Check the detail reason, copy action and issue counts.
 - Verify the automatic and manual refresh controls, filters, sort order, stale indicators, permissions errors, visibility changes and disposal. Confirm the chart never connects samples across groups.
-- Check light and dark themes, keyboard navigation, high DPI, narrow panes and long instance names.
+- Switch between Light, Dark, Blue and a custom theme with a row selected and queue history visible. Toggle Windows High Contrast. Check the topology, selected row, filters, status icons, details and chart without refreshing or reopening the dashboard.
+- Check keyboard navigation, high DPI, narrow panes and long instance names.
 
 Microsoft references include [distributed availability groups](https://learn.microsoft.com/en-us/sql/database-engine/availability-groups/windows/distributed-availability-groups), [replica state](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-availability-replica-states-transact-sql) and [database replica state](https://learn.microsoft.com/en-us/sql/relational-databases/system-dynamic-management-objects/sys-dm-hadr-database-replica-states-transact-sql).

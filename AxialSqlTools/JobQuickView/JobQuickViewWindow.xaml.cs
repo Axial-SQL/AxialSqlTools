@@ -98,7 +98,7 @@ namespace AxialSqlTools.JobQuickView
             CommandEditor.Options.IndentationSize = 4;
             CommandEditor.TextArea.Caret.PositionChanged += Caret_PositionChanged;
             searchPanel = SearchPanel.Install(CommandEditor);
-            searchPanel.SetResourceReference(Control.BackgroundProperty, "AxialThemeHeaderBackgroundBrush");
+            searchPanel.SetResourceReference(Control.BackgroundProperty, "AxialThemeBackgroundBrush");
             searchPanel.SetResourceReference(Control.ForegroundProperty, "AxialThemeForegroundBrush");
             theme = new ToolWindowThemeController(this, ApplyTheme);
         }
@@ -419,9 +419,6 @@ namespace AxialSqlTools.JobQuickView
             LastRunMark.DataContext = pending ? null : recentRows.LastOrDefault();
             LastRunMark.Visibility = latest == null ? Visibility.Collapsed : Visibility.Visible;
             LastRunSummaryText.Text = EmptyValue(outcome, result.HistoryLoaded ? "No history" : "Unavailable");
-            LastRunSummaryText.SetResourceReference(TextBlock.ForegroundProperty,
-                outcome == "Failed" ? "QuickManageRedForegroundBrush" : outcome == "Succeeded"
-                    ? "QuickManageGreenForegroundBrush" : "QuickManageMutedBrush");
             LastRunDetailText.Text = JobQuickViewPresentation.ServerTime(started, result.ServerNow, string.Empty) +
                 (duration.HasValue ? "   |   " + JobQuickViewPresentation.Duration(duration) : string.Empty);
             NextRunText.Text = !result.IsEnabled ? "Job disabled" :
@@ -559,9 +556,9 @@ namespace AxialSqlTools.JobQuickView
                 Style = (Style)FindResource("JobMenu"),
                 ItemContainerStyle = (Style)FindResource(typeof(MenuItem))
             };
-            // The popup is a separate visual tree. Share the current host palette.
-            foreach (string key in Resources.Keys.OfType<string>().Where(k => k.StartsWith("AxialTheme", StringComparison.Ordinal)))
-                menu.Resources[key] = Resources[key];
+            // This popup lives in its own visual tree. Keep its resources current while open.
+            var menuTheme = new ToolWindowThemeController(menu, () => ToolWindowThemeResources.ApplySharedTheme(menu));
+            menu.Closed += (sender, args) => menuTheme.Dispose();
             return menu;
         }
 
@@ -797,50 +794,17 @@ namespace AxialSqlTools.JobQuickView
         private void ApplyTheme()
         {
             ToolWindowThemeResources.ApplySharedTheme(this);
-            ApplySemanticColors();
             ApplyStatusBadges();
             ApplyEditorTheme();
-        }
-
-        private void ApplySemanticColors()
-        {
-            var background = VsThemeBrushResolver.GetBrushColor(Background, SystemColors.WindowColor);
-            var foreground = VsThemeBrushResolver.GetBrushColor(Foreground, SystemColors.WindowTextColor);
-            bool light = VsThemeBrushResolver.GetRelativeLuminance(background) > 0.6;
-            Color accent = light ? Color.FromRgb(0x00, 0x67, 0xBA) : Color.FromRgb(0x7D, 0xBC, 0xFF);
-            Color green = light ? Color.FromRgb(0x08, 0x76, 0x4D) : Color.FromRgb(0x67, 0xD8, 0xAE);
-            Color selection = VsThemeBrushResolver.BlendColors(background, accent, light ? 0.09 : 0.15);
-
-            void BrushResource(string key, Color value, bool text = false, bool surface = false)
-            {
-                if (text)
-                {
-                    value = VsThemeBrushResolver.EnsureTextContrast(value, selection, foreground);
-                    value = VsThemeBrushResolver.EnsureTextContrast(value, background, foreground);
-                }
-                Resources["QuickManage" + key + "Brush"] = SystemParameters.HighContrast
-                    ? (surface ? SystemColors.WindowBrush : SystemColors.WindowTextBrush) : new SolidColorBrush(value);
-            }
-
-            BrushResource("GreenForeground", green, true);
-            BrushResource("BlueForeground", accent, true);
-            BrushResource("AmberForeground", light ? Color.FromRgb(0x96, 0x57, 0x08) : Color.FromRgb(0xFF, 0xD0, 0x76), true);
-            BrushResource("RedForeground", light ? Color.FromRgb(0xBD, 0x30, 0x2C) : Color.FromRgb(0xFF, 0x99, 0x91), true);
-            BrushResource("GoodBar", light ? Color.FromRgb(0x48, 0xAE, 0x88) : green);
-            BrushResource("Duration", VsThemeBrushResolver.BlendColors(background, accent, 0.62));
-            BrushResource("Muted", VsThemeBrushResolver.BlendColors(background, foreground, 0.64), true);
-            BrushResource("Selection", selection, surface: true);
-            BrushResource("Line", VsThemeBrushResolver.BlendColors(background, foreground, light ? 0.15 : 0.19));
-            BrushResource("Hover", VsThemeBrushResolver.BlendColors(background, accent, light ? 0.05 : 0.09), surface: true);
-            BrushResource("Surface", VsThemeBrushResolver.BlendColors(background, accent, light ? 0.035 : 0.045), surface: true);
+            // Search hits sit behind syntax-colored text. Outline them without replacing the editor background.
+            searchPanel.MarkerBrush = Brushes.Transparent;
+            searchPanel.MarkerPen = new Pen(CommandEditor.Foreground, 1);
         }
 
         private void ApplyStatusBadges()
         {
-            EnabledText.SetResourceReference(TextBlock.ForegroundProperty, snapshot?.IsEnabled == true
-                ? "QuickManageGreenForegroundBrush" : "QuickManageAmberForegroundBrush");
             RunningText.SetResourceReference(TextBlock.ForegroundProperty, activityStale || snapshot?.IsRunning == null
-                ? "QuickManageAmberForegroundBrush" : snapshot.IsRunning == true ? "QuickManageBlueForegroundBrush" : "QuickManageMutedBrush");
+                ? "AxialThemeStatusWarningBrush" : snapshot.IsRunning == true ? "AxialThemeLinkBrush" : "AxialThemeMutedForegroundBrush");
         }
 
         private void ApplyEditorTheme()

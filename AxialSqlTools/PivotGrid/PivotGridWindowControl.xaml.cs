@@ -1,5 +1,6 @@
 using IGridControl = Microsoft.SqlServer.Management.UI.Grid.IGridControl;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
 using Microsoft.Win32;
 using System;
 using System.Data;
@@ -71,7 +72,11 @@ namespace AxialSqlTools.PivotGrid
         public PivotGridWindowControl()
         {
             InitializeComponent();
-            theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
+            // The two context menus open in their own visual trees. Share the live
+            // dictionary so highlighted and disabled items track the grid's theme.
+            ResultGrid.ContextMenu.Resources.MergedDictionaries.Add(Resources);
+            TotalGrid.ContextMenu.Resources.MergedDictionaries.Add(Resources);
+            theme = new ToolWindowThemeController(this, ApplyTheme);
             Builder.ConfigurationChanged += BuilderChanged;
             foreach (PivotCalculation mode in Enum.GetValues(typeof(PivotCalculation)))
             {
@@ -80,6 +85,16 @@ namespace AxialSqlTools.PivotGrid
                 Calculation.Items.Add(item);
             }
             Calculation.SelectedIndex = 0;
+        }
+
+        private void ApplyTheme()
+        {
+            ToolWindowThemeResources.ApplySharedTheme(this);
+            // Update realized and recycled cells without rebuilding the columns or
+            // losing the selection, scroll position or preferred emphasis mode.
+            bool highContrast = SystemParameters.HighContrast;
+            Resources["PivotEmphasisVisibility"] = highContrast ? Visibility.Collapsed : Visibility.Visible;
+            Highlights.IsEnabled = !highContrast;
         }
 
         internal Task LoadGridAsync(IGridControl grid)
@@ -264,6 +279,14 @@ namespace AxialSqlTools.PivotGrid
             ShowFields(true);
         }
 
+        private static bool ConfirmLayoutChange(string question, OLEMSGDEFBUTTON defaultButton)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            return VsShellUtilities.ShowMessageBox(ServiceProvider.GlobalProvider, question, "Pivot Grid",
+                OLEMSGICON.OLEMSGICON_QUERY, OLEMSGBUTTON.OLEMSGBUTTON_YESNO, defaultButton)
+                == (int)System.Windows.Forms.DialogResult.Yes;
+        }
+
         private void SaveLayoutClicked(object sender, RoutedEventArgs e)
         {
             try
@@ -279,8 +302,7 @@ namespace AxialSqlTools.PivotGrid
                     string question = (replace ? "Replace saved layout '" : "Save layout '") + name + "'?";
                     if (request.Filters.Length > 0)
                         question += Environment.NewLine + "This will store the filter values in your local settings.";
-                    if (MessageBox.Show(question, "Pivot Grid", MessageBoxButton.YesNo,
-                        MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                    if (!ConfirmLayoutChange(question, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_SECOND)) return;
                 }
                 if (!PivotLayoutStore.SaveNamed(snapshot, name, request)) { ShowLayoutError("Could not save the layout."); return; }
                 RefreshLayoutNames();
@@ -300,8 +322,7 @@ namespace AxialSqlTools.PivotGrid
             string name = LayoutNames.Text.Trim();
             if (!PivotLayoutStore.GetLayouts(snapshot).Any(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase)))
             { ShowLayoutError("Choose a saved layout to delete."); return; }
-            if (MessageBox.Show("Delete saved layout '" + name + "'?", "Pivot Grid", MessageBoxButton.YesNo,
-                MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            if (!ConfirmLayoutChange("Delete saved layout '" + name + "'?", OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST)) return;
             if (!PivotLayoutStore.DeleteNamed(snapshot, name)) { ShowLayoutError("Could not delete the layout."); return; }
             LayoutNames.Text = "";
             RefreshLayoutNames();
@@ -453,7 +474,7 @@ namespace AxialSqlTools.PivotGrid
         {
             var style = new Style(typeof(DataGridCell), (Style)owner.FindResource(typeof(DataGridCell)));
             style.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(grouping ? "AxialThemeGridHeaderBackgroundBrush" : "AxialThemeBackgroundBrush")));
-            style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("AxialThemeForegroundBrush")));
+            style.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension(grouping ? "AxialThemeGridHeaderForegroundBrush" : "AxialThemeForegroundBrush")));
             style.Setters.Add(new Setter(Control.BorderBrushProperty, new DynamicResourceExtension("AxialThemeBorderBrush")));
             // Keep selected cells distinguishable on data, grouping and total backgrounds.
             var selected = new Trigger { Property = DataGridCell.IsSelectedProperty, Value = true };

@@ -61,20 +61,12 @@ namespace AxialSqlTools
         private void ApplyTheme()
         {
             ToolWindowThemeResources.ApplySharedTheme(this);
-            var bg = VsThemeBrushResolver.GetBrushColor((Brush)FindResource("AxialThemeBackgroundBrush"), Colors.White);
-            var fg = VsThemeBrushResolver.GetBrushColor((Brush)FindResource("AxialThemeForegroundBrush"), Colors.Black);
-            var accent = VsThemeBrushResolver.GetBrushColor((Brush)FindResource("AxialThemeLinkBrush"), Colors.SteelBlue);
-            bool dark = VsThemeBrushResolver.GetRelativeLuminance(bg) < .5;
-            Color amber = dark ? Color.FromRgb(255, 192, 104) : Color.FromRgb(151, 91, 0);
-            Brush Blend(Color color, double weight) => new SolidColorBrush(
-                VsThemeBrushResolver.BlendColors(bg, color, SystemParameters.HighContrast ? (weight < .5 ? 0 : 1) : weight));
-            Resources["HealthEdge"] = SystemParameters.HighContrast ? SystemColors.WindowTextBrush : Blend(fg, .18);
-            Resources["HealthMuted"] = Blend(fg, .72);
-            Resources["HealthTint"] = Blend(accent, .09);
-            Resources["HealthAmber"] = new SolidColorBrush(VsThemeBrushResolver.EnsureTextContrast(amber, bg, fg));
-            Resources["HealthWarningBackground"] = Blend(amber, .10);
-            Resources["HealthAlertBackground"] = Blend(Colors.Tomato, dark ? .14 : .085);
-            if (ready) Render();
+
+            // A theme can replace a series or label brush without changing the background.
+            // Repaint the cached drawings without rebuilding grids or changing the pinned sample.
+            Chart.RefreshTheme();
+            foreach (var spark in sparks) spark?.RefreshTheme();
+            if (ready) ShowLegend();
         }
 
         internal void StartMonitoring(ScriptFactoryAccess.ConnectionInfo connection)

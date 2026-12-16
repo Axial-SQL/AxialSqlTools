@@ -154,6 +154,8 @@ namespace AxialSqlTools
                 var row = new TableRow();
                 group.Rows.Add(row);
                 bool header = r < 0;
+                if (header)
+                    row.SetResourceReference(TextElement.ForegroundProperty, "AxialThemeGridHeaderForegroundBrush");
                 if (header || r % 2 == 1)
                     row.SetResourceReference(TextElement.BackgroundProperty,
                         header ? "AxialThemeGridHeaderBackgroundBrush" : "AxialThemeGridAlternateRowBrush");

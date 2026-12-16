@@ -407,7 +407,6 @@ namespace AxialSqlTools
             Send.IsEnabled = !resetting && !disposed && !sending && !sent && Senders.SelectedItem != null &&
                 ToRecipients.HasInput && !string.IsNullOrWhiteSpace(Subject.Text) &&
                 plan != null && (!plan.HasAttachment || attachmentPath != null);
-            Send.Opacity = Send.IsEnabled ? 1 : 0.6;
             OpenAttachment.IsEnabled = plan != null && plan.HasAttachment;
         }
 

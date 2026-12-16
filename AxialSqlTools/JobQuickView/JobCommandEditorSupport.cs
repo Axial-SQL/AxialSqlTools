@@ -56,7 +56,7 @@ namespace AxialSqlTools.JobQuickView
         internal static void ApplyTheme(TextEditor editor, FrameworkElement scope, string subsystem)
         {
             // Reuse the host-aware selection, line number, SQL and high-contrast treatment.
-            SqlEditorSupport.ApplyTheme(editor, scope);
+            SqlEditorSupport.ApplyTheme(editor, scope, useHostColors: true);
             if (string.Equals(subsystem, "TSQL", StringComparison.OrdinalIgnoreCase)) return;
 
             string definition = string.Equals(subsystem, "PowerShell", StringComparison.OrdinalIgnoreCase) ? PowerShell :
@@ -71,24 +71,17 @@ namespace AxialSqlTools.JobQuickView
             using (var xmlReader = XmlReader.Create(textReader))
             {
                 var highlighting = HighlightingLoader.Load(xmlReader, HighlightingManager.Instance);
-                var background = VsThemeBrushResolver.GetBrushColor(editor.Background, SystemColors.WindowColor);
-                var foreground = VsThemeBrushResolver.GetBrushColor(editor.Foreground, SystemColors.WindowTextColor);
-                foreach (var color in highlighting.NamedHighlightingColors)
-                {
-                    var original = color.Foreground?.GetColor(null) ?? foreground;
-                    color.Foreground = new SimpleHighlightingBrush(SystemParameters.HighContrast ? foreground :
-                        VsThemeBrushResolver.EnsureTextContrast(original, background, foreground));
-                }
+                SqlEditorSupport.ApplyHighlightingTheme(highlighting, editor, scope);
                 editor.SyntaxHighlighting = highlighting;
             }
         }
 
         private const string PowerShell = @"<SyntaxDefinition name='PowerShell' xmlns='http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008'>
-  <Color name='Comment' foreground='#008000' />
-  <Color name='String' foreground='#A31515' />
-  <Color name='Keyword' foreground='#0000FF' fontWeight='bold' />
-  <Color name='Variable' foreground='#795E26' />
-  <Color name='Command' foreground='#AF00DB' />
+  <Color name='Comment' />
+  <Color name='String' />
+  <Color name='Keyword' fontWeight='bold' />
+  <Color name='Variable' />
+  <Color name='Command' />
   <RuleSet ignoreCase='true'>
     <Span color='Comment' multiline='true'><Begin>&lt;#</Begin><End>#&gt;</End></Span>
     <Span color='Comment'><Begin>\#</Begin></Span>
@@ -103,10 +96,10 @@ namespace AxialSqlTools.JobQuickView
 </SyntaxDefinition>";
 
         private const string CommandShell = @"<SyntaxDefinition name='Command shell' xmlns='http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008'>
-  <Color name='Comment' foreground='#008000' />
-  <Color name='String' foreground='#A31515' />
-  <Color name='Keyword' foreground='#0000FF' fontWeight='bold' />
-  <Color name='Variable' foreground='#795E26' />
+  <Color name='Comment' />
+  <Color name='String' />
+  <Color name='Keyword' fontWeight='bold' />
+  <Color name='Variable' />
   <RuleSet ignoreCase='true'>
     <Span color='Comment'><Begin>^\s*(?:@?rem\b|::)</Begin></Span>
     <Span color='String' begin='&quot;' end='&quot;' />

@@ -78,6 +78,7 @@
                                 <DataTrigger Binding="{Binding Summary}" Value="True">
                                     <Setter Property="FontWeight" Value="SemiBold" />
                                     <Setter Property="Background" Value="{DynamicResource AxialThemeGridHeaderBackgroundBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridHeaderForegroundBrush}" />
                                 </DataTrigger>
                                 <Trigger Property="IsSelected" Value="True">
                                     <Setter Property="Background" Value="{DynamicResource AxialThemeGridSelectionBrush}" />
@@ -102,7 +103,8 @@
                     <Border Margin="2,3" CornerRadius="1" Opacity="{Binding Opacity}">
                         <Border.Style>
                             <Style TargetType="Border">
-                                <Setter Property="Background" Value="{DynamicResource AxialThemeLinkBrush}" />
+                                <Setter Property="Visibility" Value="{DynamicResource PivotEmphasisVisibility}" />
+                                <Setter Property="Background" Value="{DynamicResource AxialThemeChartBrush}" />
                                 <Style.Triggers>
                                     <DataTrigger Binding="{Binding Negative}" Value="True">
                                         <Setter Property="Background" Value="{DynamicResource AxialThemeStatusErrorBrush}" />
@@ -152,7 +154,7 @@
             <Path DockPanel.Dock="Left" Data="M1,1 H19 V17 H1 Z M1,6 H19 M1,11.5 H19 M7,1 V17 M13,6 V17"
                   VerticalAlignment="Center" StrokeThickness="1.5" Stroke="{DynamicResource AxialThemeLinkBrush}" Margin="0,0,9,0" />
             <TextBlock DockPanel.Dock="Left" Text="Pivot Grid" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,15,0" />
-            <TextBlock x:Name="SourceInfo" Style="{StaticResource SummaryText}" Opacity="0.82" Text="Reading query results..." Margin="0,0,8,0" />
+            <TextBlock x:Name="SourceInfo" Style="{StaticResource SummaryText}" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" Text="Reading query results..." Margin="0,0,8,0" />
         </DockPanel>
         <Border Grid.Row="1" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" BorderThickness="0,1"
                 BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Padding="12,5">
@@ -195,7 +197,8 @@
                     <ComboBox x:Name="Calculation" MinHeight="26" Width="173" Margin="0,0,6,5" SelectionChanged="CalculationChanged"
                               ToolTip="Show values as a percentage or compare successive column groups" AutomationProperties.Name="Show values as" />
                     <ComboBox x:Name="Highlights" Width="108" MinHeight="26" Margin="0,0,6,5" SelectedIndex="1"
-                              ToolTip="Scale each measure column by the largest absolute detail value. Negative values appear in red."
+                              ToolTip="Scale each column by its largest absolute detail value. High Contrast hides bars and heatmaps."
+                              ToolTipService.ShowOnDisabled="True"
                               AutomationProperties.Name="Cell emphasis" SelectionChanged="AppearanceChanged">
                         <ComboBoxItem>Plain</ComboBoxItem>
                         <ComboBoxItem>Data bars</ComboBoxItem>
@@ -237,7 +240,7 @@
                         </DataGrid>
                         <StackPanel x:Name="Guidance" Margin="15,69,28,0" HorizontalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed">
                             <TextBlock x:Name="GuidanceTitle" FontSize="15" FontWeight="SemiBold" TextAlignment="Center" TextWrapping="Wrap" />
-                            <TextBlock x:Name="GuidanceBody" Margin="0,5,0,0" MaxWidth="380" Opacity="0.85" TextWrapping="Wrap" TextAlignment="Center" />
+                            <TextBlock x:Name="GuidanceBody" Margin="0,5,0,0" MaxWidth="380" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" TextWrapping="Wrap" TextAlignment="Center" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -269,6 +272,10 @@
                         <Grid Background="Transparent"><Border x:Name="Rule" Width="1" Background="{DynamicResource AxialThemeSubtleBorderBrush}" /></Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Rule" Property="Background" Value="{DynamicResource AxialThemeAccentBrush}" /></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Rule" Property="Background" Value="{DynamicResource AxialThemeAccentBrush}" />
+                                <Setter TargetName="Rule" Property="Width" Value="3" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </GridSplitter.Template>

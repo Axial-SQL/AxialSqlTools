@@ -74,7 +74,7 @@ namespace AxialSqlTools
                 if (physical != null)
                     Regular(strip, snapshot, snapshot.Members.Where(m => !m.IsDistributedGroup &&
                         m.GroupName == physical.GroupName).ToList(), physical, null);
-                Add(strip, Command("Inspect distributed replicas", Text("Local DAG role not visible", "AgMuted", 12),
+                Add(strip, Command("Inspect distributed replicas", Text("Local DAG role not visible", "AxialThemeMutedForegroundBrush", 12),
                     () => MemberSelected?.Invoke(null)), .8);
             }
             else
@@ -141,7 +141,7 @@ namespace AxialSqlTools
         private void More(Grid strip, int count)
         {
             if (count > 0)
-                Add(strip, Command("View all replicas", Text("+" + count + " more", "AgAccent", 12, true),
+                Add(strip, Command("View all replicas", Text("+" + count + " more", "AxialThemeLinkBrush", 12, true),
                     () => MemberSelected?.Invoke(null)), .36, 70);
         }
 
@@ -162,23 +162,23 @@ namespace AxialSqlTools
                 StrokeEndLineCap = PenLineCap.Round, VerticalAlignment = VerticalAlignment.Center,
                 Width = 30, Height = 30, Margin = new Thickness(0, 0, 11, 0)
             };
-            icon.SetResourceReference(Shape.StrokeProperty, local ? "AgAccent" : "AgMuted");
+            icon.SetResourceReference(Shape.StrokeProperty, local ? "AxialThemeLinkBrush" : "AxialThemeMutedForegroundBrush");
             var body = new DockPanel { Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
             body.Children.Add(icon);
             var lines = new StackPanel();
             var title = new DockPanel();
-            var badge = Text("THIS NODE", "AgAccent", 10, true);
+            var badge = Text("THIS NODE", "AxialThemeLinkBrush", 10, true);
             if (local)
             {
                 DockPanel.SetDock(badge, Dock.Right);
                 badge.Margin = new Thickness(5, 0, 0, 0);
                 title.Children.Add(badge);
             }
-            var caption = Text(name, "AgText", 14, true);
+            var caption = Text(name, "AxialThemeForegroundBrush", 14, true);
             caption.TextAlignment = TextAlignment.Left;
             title.Children.Add(caption);
             lines.Children.Add(title);
-            var subtitle = Text(detail, "AgMuted", 12);
+            var subtitle = Text(detail, "AxialThemeMutedForegroundBrush", 12);
             subtitle.TextAlignment = TextAlignment.Left;
             subtitle.Margin = new Thickness(0, 3, 0, 0);
             lines.Children.Add(subtitle);
@@ -199,7 +199,7 @@ namespace AxialSqlTools
             string hint = name + (local ? " · This node" : "") + Environment.NewLine + detail;
             if (member != null) hint += Environment.NewLine + member.DisplayHealth;
             var button = Command(hint, body, () => MemberSelected?.Invoke(member),
-                local ? "AgSelected" : "AgBackground", local ? "AgAccent" : "AgBorder");
+                "AxialThemeBackgroundBrush", local ? "AxialThemeLinkBrush" : "AxialThemeBorderBrush");
             Add(strip, button, local ? 1.2 : 1);
         }
 
@@ -207,7 +207,7 @@ namespace AxialSqlTools
         {
             if (receiver == null)
             {
-                Add(strip, Text("Not visible", "AgMuted", 12), .8);
+                Add(strip, Text("Not visible", "AxialThemeMutedForegroundBrush", 12), .8);
                 return;
             }
             string mode = receiver.AvailabilityMode == "SYNCHRONOUS_COMMIT" ? "Sync commit"
@@ -217,22 +217,22 @@ namespace AxialSqlTools
             int paused = rows.Count(d => d.IsSuspended == true);
             int failed = rows.Count(d => d.StatusLevel == Level.Critical);
             int partial = rows.Count(d => d.StatusLevel == Level.Warning);
-            string color = "AgMuted", status = "Not visible", symbol = "\uE897";
+            string color = "AxialThemeMutedForegroundBrush", status = "Not visible", symbol = "\uE897";
             if (receiver.ConnectedStateCode == 0)
             {
-                color = "AgBad"; status = "Disconnected"; symbol = "\uE711";
+                color = "AxialThemeStatusErrorBrush"; status = "Disconnected"; symbol = "\uE711";
             }
             else if (paused > 0 && paused == failed)
             {
-                color = "AgBad"; status = paused + " suspended"; symbol = "\uE769";
+                color = "AxialThemeStatusErrorBrush"; status = paused + " suspended"; symbol = "\uE769";
             }
             else if (failed > 0 || receiver.StatusLevel == Level.Critical)
             {
-                color = "AgBad"; status = failed == 0 ? "Needs attention" : failed + " unhealthy"; symbol = "\uE711";
+                color = "AxialThemeStatusErrorBrush"; status = failed == 0 ? "Needs attention" : failed + " unhealthy"; symbol = "\uE711";
             }
             else if (partial > 0 || receiver.StatusLevel == Level.Warning)
             {
-                color = "AgWarning"; symbol = "\uE7BA";
+                color = "AxialThemeStatusWarningBrush"; symbol = "\uE7BA";
                 status = partial > 0 && rows.Where(r => r.StatusLevel == Level.Warning).All(r => r.SynchronizationStateCode == 1)
                     ? partial + " catching up" : "Partial health";
             }
@@ -243,18 +243,18 @@ namespace AxialSqlTools
                     status = "Partial visibility";
                 else
                 {
-                    color = "AgGood"; symbol = "\uE73E";
+                    color = "AxialThemeStatusSuccessBrush"; symbol = "\uE73E";
                     status = rows.All(d => d.SynchronizationStateCode == 2) ? "Synchronized" : "Synchronizing";
                 }
             }
 
             var panel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            panel.Children.Add(Text(mode, "AgMuted", 12));
+            panel.Children.Add(Text(mode, "AxialThemeMutedForegroundBrush", 12));
             var rail = new Grid { Height = 24 };
             var line = new Line { X2 = 1, StrokeThickness = 1.6, Height = 2, VerticalAlignment = VerticalAlignment.Center,
-                Stretch = Stretch.Fill, Opacity = .7 };
+                Stretch = Stretch.Fill };
             line.SetResourceReference(Shape.StrokeProperty, color);
-            if (color == "AgBad" || color == "AgMuted") line.StrokeDashArray = new DoubleCollection { 4, 3 };
+            if (color == "AxialThemeStatusErrorBrush" || color == "AxialThemeMutedForegroundBrush") line.StrokeDashArray = new DoubleCollection { 4, 3 };
             rail.Children.Add(line);
             if (receiver.RoleCode == 2)
             {
@@ -267,7 +267,7 @@ namespace AxialSqlTools
                 arrow.SetResourceReference(Shape.FillProperty, color);
                 rail.Children.Add(arrow);
             }
-            var glyph = Text(symbol, "AgPale", 11);
+            var glyph = Text(symbol, "AxialThemeBackgroundBrush", 11);
             glyph.FontFamily = new FontFamily("Segoe MDL2 Assets");
             var mark = new Border { CornerRadius = new CornerRadius(10), Width = 18, Height = 18, Child = glyph };
             mark.SetResourceReference(Border.BackgroundProperty, color);
@@ -310,7 +310,7 @@ namespace AxialSqlTools
                 bool highlight = button.IsMouseOver || button.IsKeyboardFocused;
                 card.BorderThickness = new Thickness(highlight ? 2 : 1);
                 card.Padding = new Thickness(highlight ? 0 : 1);
-                if (highlight) card.SetResourceReference(Border.BorderBrushProperty, "AgAccent");
+                if (highlight) card.SetResourceReference(Border.BorderBrushProperty, "AxialThemeLinkBrush");
                 else if (outline != null) card.SetResourceReference(Border.BorderBrushProperty, outline);
                 else card.ClearValue(Border.BorderBrushProperty);
             }

@@ -3,7 +3,7 @@ namespace AxialSqlTools
     using System;
     using System.ComponentModel;
     using System.Diagnostics;
-    using System.Reflection;
+    using System.Threading;
     using System.Windows;
     using System.Windows.Controls;
     using System.Windows.Controls.Primitives;
@@ -11,6 +11,7 @@ namespace AxialSqlTools
     using System.Windows.Navigation;
     using Microsoft.VisualStudio.PlatformUI;
     using Microsoft.VisualStudio.Shell;
+    using Microsoft.Win32;
 
     internal static class VsThemeBrushResolver
     {
@@ -25,16 +26,12 @@ namespace AxialSqlTools
                 ?? Application.Current?.TryFindResource(resourceKey) as Brush;
         }
 
-        public static Brush ResolveEnvironmentBrushByName(FrameworkElement scope, string keyName)
+        public static Brush ReadableBrush(Brush candidate, Brush background, Brush foreground)
         {
-            if (string.IsNullOrWhiteSpace(keyName))
-            {
-                return null;
-            }
-
-            PropertyInfo property = typeof(EnvironmentColors).GetProperty(keyName, BindingFlags.Public | BindingFlags.Static);
-            object key = property?.GetValue(null);
-            return ResolveBrush(scope, key);
+            if (!(candidate is SolidColorBrush solid) || !(background is SolidColorBrush bg)
+                || !(foreground is SolidColorBrush fg)) return foreground;
+            Color color = EnsureTextContrast(solid.Color, bg.Color, fg.Color);
+            return solid.Color == color && solid.Opacity == 1 ? solid : new SolidColorBrush(color);
         }
 
         public static Color GetBrushColor(Brush brush, Color fallback)
@@ -89,64 +86,98 @@ namespace AxialSqlTools
     {
         public static void ApplySharedTheme(FrameworkElement control)
         {
-            Brush bg = VsThemeBrushResolver.ResolveBrush(control, EnvironmentColors.ToolWindowBackgroundBrushKey)
-                ?? SystemColors.WindowBrush;
-            Brush fg = VsThemeBrushResolver.ResolveBrush(control, EnvironmentColors.ToolWindowTextBrushKey)
-                ?? SystemColors.WindowTextBrush;
-            Brush border = VsThemeBrushResolver.ResolveBrush(control, EnvironmentColors.ToolWindowBorderBrushKey)
-                ?? SystemColors.ActiveBorderBrush;
-            Brush link = VsThemeBrushResolver.ResolveBrush(control, EnvironmentColors.ControlLinkTextBrushKey)
-                ?? SystemColors.HotTrackBrush;
-            Brush accent = VsThemeBrushResolver.ResolveEnvironmentBrushByName(control, "MainWindowActiveDefaultBorderBrushKey")
-                ?? VsThemeBrushResolver.ResolveEnvironmentBrushByName(control, "SystemAccentBrushKey")
-                ?? border;
-            Brush success = VsThemeBrushResolver.ResolveEnvironmentBrushByName(control, "SystemGreenTextBrushKey")
-                ?? new SolidColorBrush(Color.FromRgb(0x10, 0x7C, 0x10));
-            Brush error = VsThemeBrushResolver.ResolveEnvironmentBrushByName(control, "SystemRedTextBrushKey")
-                ?? new SolidColorBrush(Color.FromRgb(0xA1, 0x26, 0x0D));
+            if (SystemParameters.HighContrast)
+                ApplyHighContrast(control);
+            else
+                ApplyHostBrushes(control);
 
-            Color bgColor = VsThemeBrushResolver.GetBrushColor(bg, Colors.White);
-            Color fgColor = VsThemeBrushResolver.GetBrushColor(fg, Colors.Black);
-            success = new SolidColorBrush(VsThemeBrushResolver.EnsureTextContrast(
-                VsThemeBrushResolver.GetBrushColor(success, fgColor), bgColor, fgColor));
-            error = VsThemeBrushResolver.ResolveBrush(control, EnvironmentColors.ToolWindowValidationErrorTextBrushKey)
-                ?? new SolidColorBrush(VsThemeBrushResolver.EnsureTextContrast(
-                    VsThemeBrushResolver.GetBrushColor(error, fgColor), bgColor, fgColor));
-            Color accentColor = VsThemeBrushResolver.GetBrushColor(accent, Color.FromRgb(0x00, 0x7A, 0xCC));
-            Color successColor = VsThemeBrushResolver.GetBrushColor(success, Color.FromRgb(0x10, 0x7C, 0x10));
-            Color errorColor = VsThemeBrushResolver.GetBrushColor(error, Color.FromRgb(0xA1, 0x26, 0x0D));
+            ApplyHostControlStyles(control);
+        }
+
+        private static void ApplyHostBrushes(FrameworkElement control)
+        {
+            ResourceDictionary resources = control.Resources;
+            Brush Find(object key) => VsThemeBrushResolver.ResolveBrush(control, key);
+
+            // A custom theme may supply only one side of a pair. Never use that
+            // half against an unrelated foreground or surface from another theme.
+            void Pair(string surface, string text, object surfaceKey, object textKey, Brush fallbackSurface, Brush fallbackText)
+            {
+                Brush background = Find(surfaceKey);
+                Brush foreground = Find(textKey);
+                bool complete = background != null && foreground != null;
+                resources[surface] = complete ? background : fallbackSurface;
+                resources[text] = complete ? foreground : fallbackText;
+            }
+
+            Pair("AxialThemeBackgroundBrush", "AxialThemeForegroundBrush",
+                EnvironmentColors.ToolWindowBackgroundBrushKey, EnvironmentColors.ToolWindowTextBrushKey,
+                SystemColors.WindowBrush, SystemColors.WindowTextBrush);
+            var bg = (Brush)resources["AxialThemeBackgroundBrush"];
+            var fg = (Brush)resources["AxialThemeForegroundBrush"];
+            var border = Find(EnvironmentColors.ToolWindowBorderBrushKey) ?? SystemColors.ActiveBorderBrush;
+            var link = VsThemeBrushResolver.ReadableBrush(Find(EnvironmentColors.ControlLinkTextBrushKey), bg, fg);
+            var accent = Find(EnvironmentColors.MainWindowActiveDefaultBorderBrushKey) ?? link;
+
+            resources["AxialThemeBorderBrush"] = border;
+            resources["AxialThemeSubtleBorderBrush"] = Find(EnvironmentColors.PanelSeparatorBrushKey) ?? border;
+            resources["AxialThemeLinkBrush"] = link;
+            resources["AxialThemeAccentBrush"] = VsThemeBrushResolver.ReadableBrush(accent, bg, link);
+            resources["AxialThemeDisabledForegroundBrush"] = Find(EnvironmentColors.SystemGrayTextBrushKey) ?? SystemColors.GrayTextBrush;
+            resources["AxialThemeMutedForegroundBrush"] = VsThemeBrushResolver.ReadableBrush(Find(CommonDocumentColors.SupportTextBrushKey), bg, fg);
+
+            // Decorative colors are intended for graphics. Use the host foreground
+            // to correct contrast when the same color labels a status or a series.
+            Brush Status(object key, object fallbackKey) =>
+                VsThemeBrushResolver.ReadableBrush(Find(key) ?? Find(fallbackKey), bg, fg);
+            var success = Status(DecorativeColors.GreenPrimaryBrushKey, CommonDocumentColors.StatusBannerSuccessTextBrushKey);
+            var error = Status(EnvironmentColors.ToolWindowValidationErrorTextBrushKey, DecorativeColors.RedPrimaryBrushKey);
+            resources["AxialThemeStatusSuccessBrush"] = success;
+            resources["AxialThemeStatusErrorBrush"] = error;
+            resources["AxialThemeStatusWarningBrush"] = Status(DecorativeColors.OrangePrimaryBrushKey, CommonDocumentColors.StatusBannerWarningTextBrushKey);
+            resources["AxialThemeChartBrush"] = resources["AxialThemeAccentBrush"];
+            resources["AxialThemeChartSecondaryBrush"] = Status(DecorativeColors.PurplePrimaryBrushKey, DecorativeColors.TealPrimaryBrushKey);
+
+            Pair("AxialThemeGridHeaderBackgroundBrush", "AxialThemeGridHeaderForegroundBrush",
+                EnvironmentColors.GridHeadingBackgroundBrushKey, EnvironmentColors.GridHeadingTextBrushKey, bg, fg);
+            Pair("AxialThemeGridSelectionBrush", "AxialThemeGridSelectionTextBrush",
+                EnvironmentColors.SystemHighlightBrushKey, EnvironmentColors.SystemHighlightTextBrushKey,
+                SystemColors.HighlightBrush, SystemColors.HighlightTextBrush);
+            Pair("AxialThemeInputBackgroundBrush", "AxialThemeInputForegroundBrush",
+                CommonControlsColors.TextBoxBackgroundBrushKey, CommonControlsColors.TextBoxTextBrushKey, bg, fg);
+            Pair("AxialThemeButtonBackgroundBrush", "AxialThemeButtonForegroundBrush",
+                CommonControlsColors.ButtonBrushKey, CommonControlsColors.ButtonTextBrushKey, bg, fg);
+            Pair("AxialThemeButtonHoverBrush", "AxialThemeButtonHoverTextBrush",
+                CommonControlsColors.ButtonHoverBrushKey, CommonControlsColors.ButtonHoverTextBrushKey, bg, fg);
+            Pair("AxialThemeButtonPressedBrush", "AxialThemeButtonPressedTextBrush",
+                CommonControlsColors.ButtonPressedBrushKey, CommonControlsColors.ButtonPressedTextBrushKey, bg, fg);
+            Pair("AxialThemePrimaryButtonBackgroundBrush", "AxialThemePrimaryButtonForegroundBrush",
+                CommonControlsColors.ButtonDefaultBrushKey, CommonControlsColors.ButtonDefaultTextBrushKey,
+                (Brush)resources["AxialThemeGridSelectionBrush"], (Brush)resources["AxialThemeGridSelectionTextBrush"]);
+            Pair("AxialThemeDangerButtonBackgroundBrush", "AxialThemeDangerButtonForegroundBrush",
+                CommonDocumentColors.StatusBannerErrorBrushKey, CommonDocumentColors.StatusBannerErrorTextBrushKey, bg, error);
+            Pair("AxialThemeTabHeaderBackgroundBrush", "AxialThemeTabHeaderTextBrush",
+                CommonControlsColors.InnerTabInactiveBackgroundBrushKey, CommonControlsColors.InnerTabInactiveTextBrushKey, bg, fg);
+            Pair("AxialThemeTabHeaderHoverBrush", "AxialThemeTabHeaderHoverTextBrush",
+                CommonControlsColors.InnerTabInactiveHoverBackgroundBrushKey, CommonControlsColors.InnerTabInactiveHoverTextBrushKey, bg, fg);
+            Pair("AxialThemeTabHeaderSelectedBrush", "AxialThemeTabHeaderSelectedTextBrush",
+                CommonControlsColors.InnerTabActiveBackgroundBrushKey, CommonControlsColors.InnerTabActiveTextBrushKey, bg, fg);
+            Pair("AxialThemeToolTipBackgroundBrush", "AxialThemeToolTipForegroundBrush",
+                EnvironmentColors.ToolTipBrushKey, EnvironmentColors.ToolTipTextBrushKey, bg, fg);
+
+            // These surfaces host the normal tool-window foreground and have no
+            // dedicated color pair. Tint the actual host background very slightly.
+            Color bgColor = VsThemeBrushResolver.GetBrushColor(bg, SystemColors.WindowColor);
+            Color fgColor = VsThemeBrushResolver.GetBrushColor(fg, SystemColors.WindowTextColor);
+            resources["AxialThemeHeaderBackgroundBrush"] = new SolidColorBrush(VsThemeBrushResolver.BlendColors(bgColor, fgColor, .04));
+            resources["AxialThemeGridAlternateRowBrush"] = new SolidColorBrush(VsThemeBrushResolver.BlendColors(bgColor, fgColor, .02));
+            ApplyComparisonBrushes(resources, bgColor, fgColor,
+                VsThemeBrushResolver.GetBrushColor(success, fgColor), VsThemeBrushResolver.GetBrushColor(error, fgColor));
+        }
+
+        private static void ApplyComparisonBrushes(ResourceDictionary resources, Color bgColor, Color fgColor, Color successColor, Color errorColor)
+        {
             bool isLightTheme = VsThemeBrushResolver.GetRelativeLuminance(bgColor) > 0.6;
-
-            Color headerColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(bgColor, Colors.Black, 0.04)
-                : VsThemeBrushResolver.BlendColors(bgColor, Colors.White, 0.04);
-            Color subtleBorderColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(bgColor, Colors.Black, 0.16)
-                : VsThemeBrushResolver.BlendColors(bgColor, Colors.White, 0.14);
-            Color primaryHoverColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(accentColor, Colors.White, 0.10)
-                : VsThemeBrushResolver.BlendColors(accentColor, Colors.White, 0.14);
-            Color primaryPressedColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(accentColor, Colors.Black, 0.12)
-                : VsThemeBrushResolver.BlendColors(accentColor, Colors.Black, 0.16);
-            Color primaryForegroundColor = VsThemeBrushResolver.GetRelativeLuminance(accentColor) > 0.179
-                ? Colors.Black
-                : Colors.White;
-            Color dangerHoverColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(errorColor, Colors.White, 0.08)
-                : VsThemeBrushResolver.BlendColors(errorColor, Colors.White, 0.10);
-            Color dangerPressedColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(errorColor, Colors.Black, 0.12)
-                : VsThemeBrushResolver.BlendColors(errorColor, Colors.Black, 0.16);
-            Color dangerForegroundColor = VsThemeBrushResolver.GetRelativeLuminance(errorColor) > 0.179
-                ? Colors.Black
-                : Colors.White;
-            Color gridHeaderColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(bgColor, Colors.Black, 0.03)
-                : VsThemeBrushResolver.BlendColors(bgColor, Colors.White, 0.08);
-            Color gridAlternateRowColor = isLightTheme
-                ? VsThemeBrushResolver.BlendColors(bgColor, Colors.Black, 0.02)
-                : VsThemeBrushResolver.BlendColors(bgColor, Colors.White, 0.04);
             Color diffInsertedBackgroundColor = isLightTheme
                 ? VsThemeBrushResolver.BlendColors(bgColor, successColor, 0.20)
                 : VsThemeBrushResolver.BlendColors(bgColor, successColor, 0.36);
@@ -166,78 +197,30 @@ namespace AxialSqlTools
                 ? Colors.Black
                 : Colors.White;
 
-            control.Resources["AxialThemeBackgroundBrush"] = bg;
-            control.Resources["AxialThemeForegroundBrush"] = fg;
-            control.Resources["AxialThemeBorderBrush"] = border;
-            control.Resources["AxialThemeSubtleBorderBrush"] = new SolidColorBrush(subtleBorderColor);
-            control.Resources["AxialThemeHeaderBackgroundBrush"] = new SolidColorBrush(headerColor);
-            control.Resources["AxialThemeLinkBrush"] = link;
-            control.Resources["AxialThemeAccentBrush"] = new SolidColorBrush(accentColor);
-            control.Resources["AxialThemeStatusErrorBrush"] = error;
-            control.Resources["AxialThemeStatusSuccessBrush"] = success;
-            control.Resources["AxialThemePrimaryButtonBackgroundBrush"] = new SolidColorBrush(accentColor);
-            control.Resources["AxialThemePrimaryButtonHoverBrush"] = new SolidColorBrush(primaryHoverColor);
-            control.Resources["AxialThemePrimaryButtonPressedBrush"] = new SolidColorBrush(primaryPressedColor);
-            control.Resources["AxialThemePrimaryButtonForegroundBrush"] = new SolidColorBrush(primaryForegroundColor);
-            control.Resources["AxialThemeDangerButtonBackgroundBrush"] = new SolidColorBrush(errorColor);
-            control.Resources["AxialThemeDangerButtonHoverBrush"] = new SolidColorBrush(dangerHoverColor);
-            control.Resources["AxialThemeDangerButtonPressedBrush"] = new SolidColorBrush(dangerPressedColor);
-            control.Resources["AxialThemeDangerButtonForegroundBrush"] = new SolidColorBrush(dangerForegroundColor);
-            control.Resources["AxialThemeGridHeaderBackgroundBrush"] = new SolidColorBrush(gridHeaderColor);
-            control.Resources["AxialThemeGridAlternateRowBrush"] = new SolidColorBrush(gridAlternateRowColor);
-            control.Resources["AxialThemeDiffInsertedBackgroundBrush"] = new SolidColorBrush(diffInsertedBackgroundColor);
-            control.Resources["AxialThemeDiffInsertedForegroundBrush"] = new SolidColorBrush(diffInsertedForegroundColor);
-            control.Resources["AxialThemeDiffDeletedBackgroundBrush"] = new SolidColorBrush(diffDeletedBackgroundColor);
-            control.Resources["AxialThemeDiffDeletedForegroundBrush"] = new SolidColorBrush(diffDeletedForegroundColor);
-            control.Resources["AxialThemeDiffModifiedBackgroundBrush"] = new SolidColorBrush(diffModifiedBackgroundColor);
-            control.Resources["AxialThemeDiffModifiedForegroundBrush"] = new SolidColorBrush(diffModifiedForegroundColor);
-
-            // Keep foreground/background pairs from the host together. In particular,
-            // selected text must not inherit the ordinary tool-window foreground.
-            SetBrush(control, "AxialThemeGridSelectionBrush", EnvironmentColors.SystemHighlightBrushKey, SystemColors.HighlightBrush);
-            SetBrush(control, "AxialThemeGridSelectionTextBrush", EnvironmentColors.SystemHighlightTextBrushKey, SystemColors.HighlightTextBrush);
-            SetBrush(control, "AxialThemeDisabledForegroundBrush", EnvironmentColors.SystemGrayTextBrushKey, SystemColors.GrayTextBrush);
-            SetBrush(control, "AxialThemeInputBackgroundBrush", CommonControlsColors.TextBoxBackgroundBrushKey, bg);
-            SetBrush(control, "AxialThemeInputForegroundBrush", CommonControlsColors.TextBoxTextBrushKey, fg);
-            SetBrush(control, "AxialThemeButtonBackgroundBrush", CommonControlsColors.ButtonBrushKey, bg);
-            SetBrush(control, "AxialThemeButtonForegroundBrush", CommonControlsColors.ButtonTextBrushKey, fg);
-            SetBrush(control, "AxialThemeButtonHoverBrush", CommonControlsColors.ButtonHoverBrushKey, bg);
-            SetBrush(control, "AxialThemeButtonHoverTextBrush", CommonControlsColors.ButtonHoverTextBrushKey, fg);
-            SetBrush(control, "AxialThemeButtonPressedBrush", CommonControlsColors.ButtonPressedBrushKey, bg);
-            SetBrush(control, "AxialThemeButtonPressedTextBrush", CommonControlsColors.ButtonPressedTextBrushKey, fg);
-            SetBrush(control, "AxialThemeTabHeaderBackgroundBrush", CommonControlsColors.InnerTabInactiveBackgroundBrushKey, bg);
-            SetBrush(control, "AxialThemeTabHeaderTextBrush", CommonControlsColors.InnerTabInactiveTextBrushKey, fg);
-            SetBrush(control, "AxialThemeTabHeaderHoverBrush", CommonControlsColors.InnerTabInactiveHoverBackgroundBrushKey, bg);
-            SetBrush(control, "AxialThemeTabHeaderHoverTextBrush", CommonControlsColors.InnerTabInactiveHoverTextBrushKey, fg);
-            SetBrush(control, "AxialThemeTabHeaderSelectedBrush", CommonControlsColors.InnerTabActiveBackgroundBrushKey, bg);
-            SetBrush(control, "AxialThemeTabHeaderSelectedTextBrush", CommonControlsColors.InnerTabActiveTextBrushKey, fg);
-            SetBrush(control, "AxialThemeToolTipBackgroundBrush", EnvironmentColors.ToolTipBrushKey, bg);
-            SetBrush(control, "AxialThemeToolTipForegroundBrush", EnvironmentColors.ToolTipTextBrushKey, fg);
-
-            if (SystemParameters.HighContrast) ApplyHighContrast(control);
-            ApplyHostControlStyles(control);
-        }
-
-        private static void SetBrush(FrameworkElement scope, string name, object hostKey, Brush fallback)
-        {
-            scope.Resources[name] = VsThemeBrushResolver.ResolveBrush(scope, hostKey) ?? fallback;
+            resources["AxialThemeDiffInsertedBackgroundBrush"] = new SolidColorBrush(diffInsertedBackgroundColor);
+            resources["AxialThemeDiffInsertedForegroundBrush"] = new SolidColorBrush(diffInsertedForegroundColor);
+            resources["AxialThemeDiffDeletedBackgroundBrush"] = new SolidColorBrush(diffDeletedBackgroundColor);
+            resources["AxialThemeDiffDeletedForegroundBrush"] = new SolidColorBrush(diffDeletedForegroundColor);
+            resources["AxialThemeDiffModifiedBackgroundBrush"] = new SolidColorBrush(diffModifiedBackgroundColor);
+            resources["AxialThemeDiffModifiedForegroundBrush"] = new SolidColorBrush(diffModifiedForegroundColor);
         }
 
         private static void ApplyHighContrast(FrameworkElement scope)
         {
             // Do not blend, dim or invent semantic colors in a high-contrast theme.
             foreach (string name in new[] { "Background", "HeaderBackground", "InputBackground", "GridHeaderBackground",
-                "GridAlternateRow", "TabHeaderBackground", "TabHeaderHover", "ButtonBackground", "ButtonHover", "ButtonPressed",
+                "GridAlternateRow", "TabHeaderBackground", "TabHeaderHover", "ButtonBackground",
                 "DiffInsertedBackground", "DiffDeletedBackground", "DiffModifiedBackground", "ToolTipBackground" })
                 scope.Resources["AxialTheme" + name + "Brush"] = SystemColors.WindowBrush;
-            foreach (string name in new[] { "Foreground", "InputForeground", "ButtonForeground", "ButtonHoverText", "ButtonPressedText",
+            foreach (string name in new[] { "Foreground", "InputForeground", "ButtonForeground",
+                "GridHeaderForeground", "MutedForeground", "StatusWarning", "Chart", "ChartSecondary",
                 "TabHeaderText", "TabHeaderHoverText", "Border", "SubtleBorder", "Accent", "StatusError", "StatusSuccess",
                 "DiffInsertedForeground", "DiffDeletedForeground", "DiffModifiedForeground", "ToolTipForeground" })
                 scope.Resources["AxialTheme" + name + "Brush"] = SystemColors.WindowTextBrush;
-            foreach (string name in new[] { "GridSelection", "TabHeaderSelected", "PrimaryButtonBackground", "PrimaryButtonHover",
-                "PrimaryButtonPressed", "DangerButtonBackground", "DangerButtonHover", "DangerButtonPressed" })
+            foreach (string name in new[] { "GridSelection", "ButtonHover", "ButtonPressed", "TabHeaderSelected", "PrimaryButtonBackground",
+                "DangerButtonBackground" })
                 scope.Resources["AxialTheme" + name + "Brush"] = SystemColors.HighlightBrush;
-            foreach (string name in new[] { "GridSelectionText", "TabHeaderSelectedText", "PrimaryButtonForeground", "DangerButtonForeground" })
+            foreach (string name in new[] { "GridSelectionText", "ButtonHoverText", "ButtonPressedText", "TabHeaderSelectedText", "PrimaryButtonForeground", "DangerButtonForeground" })
                 scope.Resources["AxialTheme" + name + "Brush"] = SystemColors.HighlightTextBrush;
             scope.Resources["AxialThemeLinkBrush"] = SystemColors.HotTrackBrush;
             scope.Resources["AxialThemeDisabledForegroundBrush"] = SystemColors.GrayTextBrush;
@@ -280,6 +263,7 @@ namespace AxialSqlTools
         private readonly FrameworkElement control;
         private readonly Action applyTheme;
         private bool isThemeSubscribed;
+        private int refreshPending;
         private bool disposed;
 
         public ToolWindowThemeController(FrameworkElement control, Action applyTheme)
@@ -328,6 +312,7 @@ namespace AxialSqlTools
 
             VSColorTheme.ThemeChanged += OnVsThemeChanged;
             SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
             isThemeSubscribed = true;
         }
 
@@ -340,6 +325,7 @@ namespace AxialSqlTools
 
             VSColorTheme.ThemeChanged -= OnVsThemeChanged;
             SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             isThemeSubscribed = false;
         }
 
@@ -353,13 +339,22 @@ namespace AxialSqlTools
             if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(SystemParameters.HighContrast)) QueueThemeRefresh();
         }
 
+        private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            // Switching between contrast schemes can change the system brushes
+            // without changing the HighContrast flag.
+            if (e.Category == UserPreferenceCategory.Color || e.Category == UserPreferenceCategory.Accessibility)
+                QueueThemeRefresh();
+        }
+
         private void QueueThemeRefresh()
         {
-            if (disposed || control.Dispatcher.HasShutdownStarted) return;
+            if (disposed || control.Dispatcher.HasShutdownStarted || Interlocked.Exchange(ref refreshPending, 1) != 0) return;
             // Wait until the shell has replaced its WPF resources. Ignore queued
             // work after unloading or closing the window.
             _ = control.Dispatcher.BeginInvoke(new Action(() =>
             {
+                Interlocked.Exchange(ref refreshPending, 0);
                 if (!disposed && isThemeSubscribed) applyTheme();
             }), System.Windows.Threading.DispatcherPriority.Loaded);
         }

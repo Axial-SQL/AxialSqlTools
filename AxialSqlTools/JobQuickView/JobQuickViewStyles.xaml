@@ -8,7 +8,7 @@
     <Style x:Key="ActivitySpinner" TargetType="Path">
         <Setter Property="Width" Value="14" /><Setter Property="Height" Value="14" />
         <Setter Property="Data" Value="M 7,1 A 6,6 0 1 1 1,7" />
-        <Setter Property="Stroke" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+        <Setter Property="Stroke" Value="{DynamicResource AxialThemeLinkBrush}" />
         <Setter Property="StrokeThickness" Value="2" />
         <Setter Property="StrokeStartLineCap" Value="Round" /><Setter Property="StrokeEndLineCap" Value="Round" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -51,7 +51,7 @@
 
     <Style x:Key="Meta" TargetType="TextBlock">
         <Setter Property="VerticalAlignment" Value="Center" />
-        <Setter Property="Foreground" Value="{DynamicResource QuickManageMutedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}" />
         <Setter Property="FontSize" Value="12" />
         <Setter Property="TextTrimming" Value="CharacterEllipsis" />
     </Style>
@@ -66,7 +66,7 @@
         <Setter Property="Width" Value="1" />
         <Setter Property="Height" Value="14" />
         <Setter Property="Margin" Value="12,0" />
-        <Setter Property="Background" Value="{DynamicResource QuickManageLineBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AxialThemeSubtleBorderBrush}" />
     </Style>
     <Style x:Key="JobMenu" TargetType="ContextMenu" BasedOn="{StaticResource {x:Type ContextMenu}}">
         <Setter Property="Template">
@@ -82,26 +82,35 @@
         </Setter>
     </Style>
     <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-        <Setter Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource QuickManageLineBrush}" />
         <Setter Property="Padding" Value="11,5" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
     </Style>
     <Style x:Key="Quiet" TargetType="Button" BasedOn="{StaticResource Action}">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="7,4" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Padding" Value="6,3" />
         <Setter Property="MinHeight" Value="27" />
-        <Setter Property="Foreground" Value="{DynamicResource QuickManageMutedBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}" />
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource AxialPrimaryButtonStyle}">
         <Setter Property="Padding" Value="12,5" />
         <Setter Property="MinHeight" Value="32" />
         <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style x:Key="Badge" TargetType="TextBlock">
         <Style.Triggers>
-            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.6" /></Trigger>
+            <Trigger Property="Text" Value="Enabled"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusSuccessBrush}" /></Trigger>
+            <Trigger Property="Text" Value="Disabled"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusWarningBrush}" /></Trigger>
+            <Trigger Property="Text" Value="Succeeded"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusSuccessBrush}" /></Trigger>
+            <Trigger Property="Text" Value="Failed"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusErrorBrush}" /></Trigger>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+                <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsPressed, RelativeSource={RelativeSource AncestorType=Button}}" Value="True">
+                <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" />
+            </DataTrigger>
+            <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" /></Trigger>
         </Style.Triggers>
     </Style>
     <Style x:Key="Icon" TargetType="Path">
@@ -125,37 +134,59 @@
     <Geometry x:Key="Chevron">M1,1 L5,5 9,1</Geometry>
     <Geometry x:Key="Flag">M1,15 V1 H14 L10,5 14,9 H3 V15 Z</Geometry>
 
-    <Style x:Key="OutcomeBrush" TargetType="TextBlock">
-        <Setter Property="Foreground" Value="{DynamicResource QuickManageAmberForegroundBrush}" />
+    <!-- Use semantic colors on normal rows. On a highlight, both the outcome glyph
+         and the label must use the foreground paired with the host row background. -->
+    <Style x:Key="OutcomeBrush" TargetType="ContentControl">
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusWarningBrush}" />
         <Style.Triggers>
-            <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter Property="Foreground" Value="{DynamicResource QuickManageRedForegroundBrush}" /></DataTrigger>
-            <DataTrigger Binding="{Binding Item.RunStatus}" Value="1"><Setter Property="Foreground" Value="{DynamicResource QuickManageGreenForegroundBrush}" /></DataTrigger>
-            <DataTrigger Binding="{Binding IsAnimating}" Value="True"><Setter Property="Foreground" Value="{DynamicResource QuickManageBlueForegroundBrush}" /></DataTrigger>
+            <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusErrorBrush}" /></DataTrigger>
+            <DataTrigger Binding="{Binding Item.RunStatus}" Value="1"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusSuccessBrush}" /></DataTrigger>
+            <DataTrigger Binding="{Binding IsAnimating}" Value="True"><Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}" /></DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="RunOutcome" TargetType="ContentControl" BasedOn="{StaticResource OutcomeBrush}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ContentControl}}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+    <Style x:Key="AttemptOutcome" TargetType="ContentControl" BasedOn="{StaticResource OutcomeBrush}">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
+            </DataTrigger>
+            <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
+            </DataTrigger>
         </Style.Triggers>
     </Style>
     <Style x:Key="OutcomeMark" TargetType="Path">
         <Setter Property="Height" Value="14" />
         <Setter Property="Width" Value="14" />
         <Setter Property="Stretch" Value="Uniform" />
-        <Setter Property="Fill" Value="{DynamicResource QuickManageAmberForegroundBrush}" />
+        <Setter Property="Fill" Value="{DynamicResource AxialThemeStatusWarningBrush}" />
         <Setter Property="Data" Value="F0 M0,8 A8,8 0 1 0 16,8 A8,8 0 1 0 0,8 Z M4,7 H12 V9 H4 Z" />
         <Style.Triggers>
             <DataTrigger Binding="{Binding Item.RunStatus}" Value="0">
                 <Setter Property="Data" Value="{StaticResource Cross}" />
-                <Setter Property="Fill" Value="{DynamicResource QuickManageRedForegroundBrush}" />
+                <Setter Property="Fill" Value="{DynamicResource AxialThemeStatusErrorBrush}" />
             </DataTrigger>
             <DataTrigger Binding="{Binding Item.RunStatus}" Value="1">
                 <Setter Property="Data" Value="{StaticResource Check}" />
-                <Setter Property="Fill" Value="{DynamicResource QuickManageGreenForegroundBrush}" />
+                <Setter Property="Fill" Value="{DynamicResource AxialThemeStatusSuccessBrush}" />
             </DataTrigger>
             <DataTrigger Binding="{Binding IsAnimating}" Value="True"><Setter Property="Visibility" Value="Collapsed" /></DataTrigger>
         </Style.Triggers>
     </Style>
     <DataTemplate x:Key="Outcome">
         <DockPanel VerticalAlignment="Center">
-            <Path Style="{StaticResource OutcomeMark}" VerticalAlignment="Center" />
-            <Path Style="{StaticResource ActivitySpinner}" Tag="{Binding IsAnimating}" />
-            <TextBlock Style="{StaticResource OutcomeBrush}" Text="{Binding OutcomeText}" Margin="6,0,0,0"
+            <Path Style="{StaticResource OutcomeMark}" VerticalAlignment="Center" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ContentControl}}" />
+            <Path Style="{StaticResource ActivitySpinner}" Tag="{Binding IsAnimating}" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ContentControl}}" />
+            <TextBlock Text="{Binding OutcomeText}" Margin="6,0,0,0"
                        FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis" />
         </DockPanel>
     </DataTemplate>
@@ -165,8 +196,8 @@
                 <ColumnDefinition Width="63" /><ColumnDefinition /><ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBlock Text="{Binding StartText}" VerticalAlignment="Center" />
-            <ContentControl Grid.Column="1" Content="{Binding}" ContentTemplate="{StaticResource Outcome}" Focusable="False" VerticalContentAlignment="Center" />
-            <TextBlock Grid.Column="2" Text="{Binding TimeText}" Style="{StaticResource Meta}" Margin="5,0,0,0" />
+            <ContentControl Grid.Column="1" Style="{StaticResource RunOutcome}" Content="{Binding}" ContentTemplate="{StaticResource Outcome}" Focusable="False" VerticalContentAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{Binding TimeText}" FontSize="12" VerticalAlignment="Center" Margin="5,0,0,0" />
         </Grid>
     </DataTemplate>
     <Style x:Key="RunMark" TargetType="Button">
@@ -175,19 +206,24 @@
         <Setter Property="ToolTip" Value="{Binding RunToolTip}" />
         <Setter Property="AutomationProperties.Name" Value="{Binding RunToolTip}" />
         <Setter Property="BorderBrush" Value="Transparent" />
-        <Setter Property="Background" Value="{DynamicResource QuickManageAmberForegroundBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AxialThemeStatusWarningBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border BorderBrush="{TemplateBinding BorderBrush}" Background="Transparent" BorderThickness="1" CornerRadius="3" Padding="1,2">
-                        <Border Background="{TemplateBinding Background}" CornerRadius="2" />
+                        <Border x:Name="Mark" Background="{TemplateBinding Background}" CornerRadius="2" VerticalAlignment="Bottom" Height="12" />
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Distinguish failures and cancellations even when all status colors are the same. -->
+                        <DataTrigger Binding="{Binding Item.RunStatus}" Value="1"><Setter TargetName="Mark" Property="Height" Value="21" /></DataTrigger>
+                        <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter TargetName="Mark" Property="Height" Value="6" /></DataTrigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
         <Style.Triggers>
-            <DataTrigger Binding="{Binding Item.RunStatus}" Value="1"><Setter Property="Background" Value="{DynamicResource QuickManageGoodBarBrush}" /></DataTrigger>
-            <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter Property="Background" Value="{DynamicResource QuickManageRedForegroundBrush}" /></DataTrigger>
+            <DataTrigger Binding="{Binding Item.RunStatus}" Value="1"><Setter Property="Background" Value="{DynamicResource AxialThemeStatusSuccessBrush}" /></DataTrigger>
+            <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter Property="Background" Value="{DynamicResource AxialThemeStatusErrorBrush}" /></DataTrigger>
             <DataTrigger Binding="{Binding IsSelected}" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AxialThemeForegroundBrush}" /></DataTrigger>
             <Trigger Property="IsMouseOver" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AxialThemeForegroundBrush}" /></Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AxialThemeAccentBrush}" /></Trigger>
@@ -202,11 +238,11 @@
             <Setter.Value>
                 <ControlTemplate TargetType="GridSplitter">
                     <Grid Background="Transparent">
-                        <Border x:Name="Line" Width="1" Background="{DynamicResource QuickManageLineBrush}" />
+                        <Border x:Name="Line" Width="1" Background="{DynamicResource AxialThemeSubtleBorderBrush}" />
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                            <Setter TargetName="Line" Property="Background" Value="{DynamicResource AxialThemeLinkBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -239,10 +275,19 @@
                         </Setter.Value>
                     </Setter>
                     <Style.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource QuickManageHoverBrush}" /></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource AxialThemeButtonHoverBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
+                        </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource QuickManageSelectionBrush}" />
-                            <Setter Property="BorderBrush" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                            <Setter Property="Background" Value="{DynamicResource AxialThemeGridSelectionBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" />
+                            <Setter Property="BorderBrush" Value="Transparent" />
                         </Trigger>
                     </Style.Triggers>
                 </Style>
@@ -256,7 +301,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="TabControl">
                     <DockPanel Background="{TemplateBinding Background}" KeyboardNavigation.TabNavigation="Local">
-                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,0,0,1">
+                        <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1">
                             <TabPanel Margin="18,0,0,0" IsItemsHost="True" KeyboardNavigation.TabIndex="1" />
                         </Border>
                         <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent" KeyboardNavigation.TabIndex="2" />
@@ -266,43 +311,53 @@
         </Setter>
     </Style>
     <Style x:Key="NavTab" TargetType="TabItem">
-        <Setter Property="Foreground" Value="{DynamicResource QuickManageMutedBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderBackgroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderTextBrush}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Margin" Value="0,0,23,0" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="TabItem">
-                    <Border x:Name="Underline" BorderThickness="0,0,0,3" Padding="2,3,2,0" Height="43" Background="Transparent">
+                    <Border x:Name="Underline" BorderThickness="0,0,0,3" Padding="2,3,2,0" Height="43" Background="{TemplateBinding Background}">
                         <ContentPresenter ContentSource="Header" VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderHoverBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderHoverTextBrush}" />
+                        </Trigger>
                         <Trigger Property="IsSelected" Value="True">
-                            <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                            <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
+                            <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource QuickManageBlueForegroundBrush}" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
     </Style>
     <Style x:Key="MessageTab" TargetType="RadioButton">
-        <Setter Property="Foreground" Value="{DynamicResource QuickManageMutedBrush}" />
+        <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderBackgroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderTextBrush}" />
         <Setter Property="Margin" Value="0,0,22,0" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="RadioButton">
-                    <Border x:Name="Underline" Height="37" BorderThickness="0,0,0,2" Background="Transparent">
+                    <Border x:Name="Underline" Height="37" BorderThickness="0,0,0,2" Background="{TemplateBinding Background}">
                         <ContentPresenter VerticalAlignment="Center" />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderHoverBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderHoverTextBrush}" />
+                        </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                            <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
+                            <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
                             <Setter Property="FontWeight" Value="SemiBold" />
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource QuickManageBlueForegroundBrush}" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

@@ -45,10 +45,10 @@
                             <Path Style="{StaticResource Icon}" Width="11" Height="7" Margin="0" Data="{StaticResource Chevron}" />
                         </Button>
                     </StackPanel>
-                    <Button x:Name="StopButton" Visibility="Collapsed" Style="{StaticResource Action}" Click="Stop_Click"
-                            Foreground="{DynamicResource QuickManageRedForegroundBrush}" BorderBrush="{DynamicResource QuickManageRedForegroundBrush}">
+                    <Button x:Name="StopButton" Visibility="Collapsed" Style="{StaticResource AxialDangerButtonStyle}" Click="Stop_Click"
+                            MinHeight="32" Padding="11,5">
                         <StackPanel Orientation="Horizontal">
-                            <Rectangle Width="10" Height="10" Fill="{DynamicResource QuickManageRedForegroundBrush}" Margin="0,0,8,0" />
+                            <Rectangle Width="10" Height="10" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Margin="0,0,8,0" />
                             <TextBlock Text="Stop job" FontWeight="SemiBold" />
                         </StackPanel>
                     </Button>
@@ -56,7 +56,7 @@
                 <Viewbox Width="40" Margin="0,0,15,0">
                     <Canvas Height="43" Width="43">
                         <Path Data="M2,8 C2,0 32,0 32,8 V31 C32,40 2,40 2,31 Z M2,8 C2,16 32,16 32,8 M2,19 C2,27 32,27 32,19"
-                              Fill="{DynamicResource QuickManageSelectionBrush}" Stroke="{DynamicResource QuickManageBlueForegroundBrush}" StrokeThickness="2" />
+                              Fill="{DynamicResource AxialThemeBackgroundBrush}" Stroke="{DynamicResource AxialThemeLinkBrush}" StrokeThickness="2" />
                         <Ellipse Canvas.Left="19" Canvas.Top="19" Width="24" Height="24" Fill="{DynamicResource AxialThemePrimaryButtonBackgroundBrush}"
                                  Stroke="{DynamicResource AxialThemeBackgroundBrush}" StrokeThickness="2" />
                         <Path Data="M31,25 V31 L35,34" Stroke="{DynamicResource AxialThemePrimaryButtonForegroundBrush}" StrokeThickness="2"/>
@@ -70,7 +70,7 @@
                                     AutomationProperties.Name="Job scheduling" ToolTip="Enable or disable scheduled starts">
                                 <StackPanel Orientation="Horizontal">
                                     <Ellipse Width="7" Height="7" Fill="{Binding Foreground, ElementName=EnabledText}" Margin="0,0,6,0" />
-                                    <TextBlock x:Name="EnabledText" Text="Loading" />
+                                    <TextBlock x:Name="EnabledText" Style="{StaticResource Badge}" Text="Loading" />
                                     <Path Style="{StaticResource Icon}" Margin="6,0,0,0" Width="10" Height="6" Data="{StaticResource Chevron}" />
                                 </StackPanel>
                             </Button>
@@ -78,22 +78,22 @@
                             <Path x:Name="RunningSpinner" Style="{StaticResource ActivitySpinner}" Margin="0,0,7,0" />
                             <TextBlock x:Name="RunningText" Text="Checking status" FontWeight="SemiBold" VerticalAlignment="Center" />
                             <TextBlock x:Name="RunningTime" FontWeight="SemiBold" VerticalAlignment="Center" Margin="7,0,0,0"
-                                       Text="{Binding TimeText}" Foreground="{DynamicResource QuickManageBlueForegroundBrush}" />
+                                       Text="{Binding TimeText}" Foreground="{DynamicResource AxialThemeLinkBrush}" />
                         </StackPanel>
                         <TextBlock x:Name="JobNameText" FontSize="20" Style="{StaticResource Heading}" />
                     </Grid>
                     <DockPanel Margin="0,4,0,0">
-                        <Path Style="{StaticResource Icon}" Height="13" Stroke="{DynamicResource QuickManageMutedBrush}" Data="M1,2 H15 V7 H1 Z M1,10 H15 V15 H1 Z M4,4 H5 M4,12 H5" />
+                        <Path Style="{StaticResource Icon}" Height="13" Stroke="{DynamicResource AxialThemeMutedForegroundBrush}" Data="M1,2 H15 V7 H1 Z M1,10 H15 V15 H1 Z M4,4 H5 M4,12 H5" />
                         <TextBlock x:Name="ServerText" Style="{StaticResource Meta}" MaxWidth="265" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                         <Border Style="{StaticResource Divider}" />
-                        <Path Style="{StaticResource Icon}" Height="13" Stroke="{DynamicResource QuickManageMutedBrush}" Data="M5,4 A3,3 0 1 0 11,4 A3,3 0 1 0 5,4 M2,15 C2,8 14,8 14,15 Z" />
+                        <Path Style="{StaticResource Icon}" Height="13" Stroke="{DynamicResource AxialThemeMutedForegroundBrush}" Data="M5,4 A3,3 0 1 0 11,4 A3,3 0 1 0 5,4 M2,15 C2,8 14,8 14,15 Z" />
                         <TextBlock x:Name="OwnerText" Style="{StaticResource Meta}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
                     </DockPanel>
                 </StackPanel>
             </DockPanel>
 
-            <Border Grid.Row="1" Padding="11,5,18,5" Background="{DynamicResource QuickManageSurfaceBrush}"
-                    BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,1">
+            <Border Grid.Row="1" Padding="11,5,18,5" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}"
+                    BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,1">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="1.45*" /><ColumnDefinition Width="Auto" /><ColumnDefinition />
@@ -102,8 +102,8 @@
                     <Button x:Name="LastRunButton" Click="LastRun_Click" Style="{StaticResource Quiet}" AutomationProperties.Name="Open last completed execution" HorizontalAlignment="Left" IsEnabled="False">
                         <DockPanel>
                             <TextBlock Text="Last run" Margin="0,0,10,0" />
-                            <Path x:Name="LastRunMark" Style="{StaticResource OutcomeMark}" Margin="0,0,6,0" Visibility="Collapsed" />
-                            <TextBlock x:Name="LastRunSummaryText" Text="Loading" FontWeight="SemiBold" Margin="0,0,9,0" />
+                            <Path x:Name="LastRunMark" Style="{StaticResource OutcomeMark}" Fill="{Binding Foreground, ElementName=LastRunSummaryText}" Margin="0,0,6,0" Visibility="Collapsed" />
+                            <TextBlock x:Name="LastRunSummaryText" Style="{StaticResource Badge}" Text="Loading" FontWeight="SemiBold" Margin="0,0,9,0" />
                             <Path Style="{StaticResource Icon}" DockPanel.Dock="Right" Data="M2,1 L6,5 2,9" Width="7" Height="11" Margin="7,0,0,0" />
                             <TextBlock x:Name="LastRunDetailText" TextTrimming="CharacterEllipsis" />
                         </DockPanel>
@@ -130,10 +130,8 @@
                         <StackPanel Orientation="Horizontal">
                             <Path Style="{StaticResource Icon}" Data="M1,2 H2 M1,8 H2 M1,14 H2 M6,2 H16 M6,8 H16 M6,14 H16" />
                             <TextBlock Text="Steps" />
-                            <Border Background="{DynamicResource QuickManageSurfaceBrush}" CornerRadius="4" Padding="5,0" Margin="7,0,0,0">
-                                <TextBlock x:Name="StepsCountText" Style="{StaticResource Meta}" />
-                            </Border>
-                            <Ellipse x:Name="DirtyMarker" Fill="{DynamicResource QuickManageAmberForegroundBrush}" Margin="7,0,0,0"
+                            <TextBlock x:Name="StepsCountText" FontSize="12" Margin="7,0,0,0" VerticalAlignment="Center" />
+                            <Ellipse x:Name="DirtyMarker" Fill="{Binding Foreground, ElementName=StepsCountText}" Margin="7,0,0,0"
                                      Width="7" Height="7" Visibility="Collapsed" />
                         </StackPanel>
                     </TabItem.Header>
@@ -141,16 +139,16 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="286" MinWidth="230" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="515" />
                         </Grid.ColumnDefinitions>
-                        <DockPanel Background="{DynamicResource QuickManageSurfaceBrush}">
-                            <Border DockPanel.Dock="Top" Margin="15,14" BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="1"
+                        <DockPanel Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
+                            <Border DockPanel.Dock="Top" Margin="15,14" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1"
                                     Background="{DynamicResource AxialThemeInputBackgroundBrush}" CornerRadius="4" Padding="9,0,4,0">
                                 <DockPanel>
-                                    <Path Style="{StaticResource Icon}" Data="{StaticResource Search}" Stroke="{DynamicResource QuickManageMutedBrush}" />
-                                    <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Content="&#xD7;" Click="ClearSearch_Click" ToolTip="Clear step filter" />
+                                    <Path Style="{StaticResource Icon}" Data="{StaticResource Search}" Stroke="{DynamicResource AxialThemeInputForegroundBrush}" />
+                                    <Button x:Name="ClearSearchButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Padding="7,3" MinHeight="27" Content="&#xD7;" Click="ClearSearch_Click" ToolTip="Clear step filter" />
                                     <Grid>
                                         <TextBox x:Name="StepSearch" TextChanged="StepSearch_Changed" PreviewKeyDown="StepSearch_KeyDown"
                                                  Height="31" VerticalContentAlignment="Center" BorderThickness="0" AutomationProperties.Name="Filter steps" />
-                                        <TextBlock Text="Filter steps" Margin="4,0" IsHitTestVisible="False">
+                                        <TextBlock Text="Filter steps" Margin="4,0" IsHitTestVisible="False" Foreground="{DynamicResource AxialThemeInputForegroundBrush}">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock" BasedOn="{StaticResource Meta}">
                                                     <Setter Property="Visibility" Value="Collapsed" />
@@ -166,18 +164,18 @@
                                     <DataTemplate>
                                         <DockPanel Margin="14,10" ToolTip="{Binding DisplayName}" AutomationProperties.Name="{Binding DisplayName}">
                                             <Border Width="26" Height="26" Margin="0,0,12,0" VerticalAlignment="Center" BorderThickness="1"
-                                                    CornerRadius="4" BorderBrush="{DynamicResource QuickManageLineBrush}" Background="{DynamicResource AxialThemeBackgroundBrush}">
+                                                    CornerRadius="4" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}">
                                                 <TextBlock Text="{Binding Latest.StepId}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                             </Border>
                                             <Path DockPanel.Dock="Right" Data="{StaticResource Flag}" Width="13" Height="14" Stretch="Uniform"
-                                                  Margin="6,0,0,0" Fill="{DynamicResource QuickManageGreenForegroundBrush}" ToolTip="Starting step"
+                                                  Margin="6,0,0,0" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" ToolTip="Starting step"
                                                   Visibility="{Binding IsStartingStep, Converter={StaticResource ShowIf}}" />
-                                            <Ellipse DockPanel.Dock="Right" Width="8" Height="8" Margin="6,0,0,0" Fill="{DynamicResource QuickManageAmberForegroundBrush}"
+                                            <Ellipse DockPanel.Dock="Right" Width="8" Height="8" Margin="6,0,0,0" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                      Visibility="{Binding IsDirty, Converter={StaticResource ShowIf}}" ToolTip="{Binding EditState}" />
                                             <StackPanel>
                                                 <TextBlock Text="{Binding Latest.Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Details}" Style="{StaticResource Meta}" Margin="0,3,0,0" />
-                                                <TextBlock Text="{Binding EditState}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource QuickManageRedForegroundBrush}"
+                                                <TextBlock Text="{Binding Details}" FontSize="12" TextTrimming="CharacterEllipsis" Margin="0,3,0,0" />
+                                                <TextBlock Text="{Binding EditState}" TextWrapping="Wrap" FontSize="11" FontWeight="SemiBold"
                                                            Visibility="{Binding HasWarning, Converter={StaticResource ShowIf}}" />
                                             </StackPanel>
                                         </DockPanel>
@@ -193,7 +191,7 @@
                             </Grid.RowDefinitions>
                             <DockPanel Margin="18,13">
                                 <Button x:Name="StartStepButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="StartStep_Click" IsEnabled="False"
-                                        Foreground="{DynamicResource QuickManageBlueForegroundBrush}" VerticalAlignment="Center" Margin="10,0,0,0">
+                                        VerticalAlignment="Center" Margin="10,0,0,0">
                                     <StackPanel Orientation="Horizontal">
                                         <Path Style="{StaticResource Icon}" Data="M1,1 V15 M5,1 L16,8 5,15 Z" />
                                         <TextBlock x:Name="StartStepText" Text="Start from step" />
@@ -204,22 +202,22 @@
                                     <TextBlock x:Name="StepContextText" Style="{StaticResource Meta}" Margin="0,4,0,0" />
                                 </StackPanel>
                             </DockPanel>
-                            <Border x:Name="StepFlow" Grid.Row="1" Padding="18,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource QuickManageLineBrush}" Visibility="Collapsed">
+                            <Border x:Name="StepFlow" Grid.Row="1" Padding="18,8" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Visibility="Collapsed">
                                 <WrapPanel>
                                     <StackPanel Orientation="Horizontal">
-                                        <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Check}" Fill="{DynamicResource QuickManageGreenForegroundBrush}" />
-                                        <TextBlock Text="On success  &#x2192;" Margin="6,0" Foreground="{DynamicResource QuickManageGreenForegroundBrush}" />
+                                        <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Check}" Fill="{DynamicResource AxialThemeStatusSuccessBrush}" />
+                                        <TextBlock Text="On success  &#x2192;" Margin="6,0" Foreground="{DynamicResource AxialThemeStatusSuccessBrush}" />
                                         <TextBlock x:Name="SuccessText" />
                                     </StackPanel>
                                     <Border Style="{StaticResource Divider}" />
                                     <StackPanel Orientation="Horizontal">
-                                        <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Cross}" Fill="{DynamicResource QuickManageRedForegroundBrush}" />
-                                        <TextBlock Text="On failure  &#x2192;" Margin="6,0" Foreground="{DynamicResource QuickManageRedForegroundBrush}" />
+                                        <Path Width="14" Height="14" Stretch="Uniform" Data="{StaticResource Cross}" Fill="{DynamicResource AxialThemeStatusErrorBrush}" />
+                                        <TextBlock Text="On failure  &#x2192;" Margin="6,0" Foreground="{DynamicResource AxialThemeStatusErrorBrush}" />
                                         <TextBlock x:Name="FailureText" />
                                     </StackPanel>
                                 </WrapPanel>
                             </Border>
-                            <Border Grid.Row="2" BorderThickness="0,1" BorderBrush="{DynamicResource QuickManageLineBrush}" Background="{DynamicResource QuickManageSurfaceBrush}" Padding="18,4,12,4">
+                            <Border Grid.Row="2" BorderThickness="0,1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Padding="18,4,12,4">
                                 <DockPanel>
                                     <Button x:Name="FormatButton" DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="Format_Click" IsEnabled="False"
                                             ToolTip="Format selected or entire SQL command (Ctrl+Shift+F). Changes remain a draft.">
@@ -231,16 +229,16 @@
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="Command" VerticalAlignment="Center" FontWeight="SemiBold" />
                                         <Button x:Name="BackToRunButton" Style="{StaticResource Quiet}" Click="BackToRun_Click" Visibility="Collapsed"
-                                                Margin="10,0,0,0" Foreground="{DynamicResource QuickManageBlueForegroundBrush}" Content="&#x2190;  Back to run" />
+                                                Margin="10,0,0,0" Content="&#x2190;  Back to run" />
                                     </StackPanel>
                                 </DockPanel>
                             </Border>
                             <avalonedit:TextEditor x:Name="CommandEditor" Grid.Row="3" Style="{StaticResource AxialSqlEditorStyle}"
                                                    BorderThickness="0" Padding="10,12" IsReadOnly="True" ShowLineNumbers="True"
                                                    PreviewMouseWheel="Editor_PreviewMouseWheel" AutomationProperties.Name="Job step command" />
-                            <TextBlock x:Name="EditorEmptyText" Grid.Row="3" Text="Loading job steps..." Margin="20" TextWrapping="Wrap"
+                            <TextBlock x:Name="EditorEmptyText" Grid.Row="3" Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Text="Loading job steps..." Margin="20" TextWrapping="Wrap"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            <Border x:Name="EditorFooter" Grid.Row="4" BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,1,0,0" Padding="18,9">
+                            <Border x:Name="EditorFooter" Grid.Row="4" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,1,0,0" Padding="18,9">
                                 <DockPanel>
                                     <StackPanel x:Name="EditorActions" Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                                         <Button x:Name="DiscardButton" Content="Discard" Style="{StaticResource Action}" Click="Discard_Click"
@@ -257,10 +255,10 @@
                                         <TextBlock Text="{Binding EditorStatus}" FontSize="12" TextWrapping="Wrap" MaxWidth="300" VerticalAlignment="Center">
                                             <TextBlock.Style>
                                                 <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{DynamicResource QuickManageGreenForegroundBrush}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusSuccessBrush}" />
                                                     <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsDirty}" Value="True"><Setter Property="Foreground" Value="{DynamicResource QuickManageAmberForegroundBrush}" /></DataTrigger>
-                                                        <DataTrigger Binding="{Binding HasWarning}" Value="True"><Setter Property="Foreground" Value="{DynamicResource QuickManageRedForegroundBrush}" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsDirty}" Value="True"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusWarningBrush}" /></DataTrigger>
+                                                        <DataTrigger Binding="{Binding HasWarning}" Value="True"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusErrorBrush}" /></DataTrigger>
                                                     </Style.Triggers>
                                                 </Style>
                                             </TextBlock.Style>
@@ -284,7 +282,7 @@
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="288" MinWidth="258" /><ColumnDefinition Width="5" /><ColumnDefinition MinWidth="510" />
                         </Grid.ColumnDefinitions>
-                        <DockPanel Background="{DynamicResource QuickManageSurfaceBrush}">
+                        <DockPanel Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
                             <DockPanel DockPanel.Dock="Top" Margin="16,13">
                                 <ComboBox x:Name="OutcomeFilter" DockPanel.Dock="Right" MinWidth="125" Height="30" SelectedIndex="0"
                                           SelectionChanged="OutcomeFilter_Changed" AutomationProperties.Name="Filter completed runs by outcome">
@@ -308,7 +306,7 @@
                                         <Setter Property="Template">
                                             <Setter.Value>
                                                 <ControlTemplate TargetType="Button">
-                                                    <Border BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,1">
+                                                    <Border BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,1">
                                                         <Border BorderThickness="3,0,0,0" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" Padding="0,4">
                                                             <ContentPresenter />
                                                         </Border>
@@ -317,17 +315,21 @@
                                             </Setter.Value>
                                         </Setter>
                                         <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource QuickManageHoverBrush}" /></Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource AxialThemeButtonHoverBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
+                                            </Trigger>
                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                <Setter Property="Background" Value="{DynamicResource QuickManageSelectionBrush}" />
-                                                <Setter Property="BorderBrush" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                                                <Setter Property="Background" Value="{DynamicResource AxialThemeGridSelectionBrush}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
+                                                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Button.Style>
                             </Button>
                             <TextBlock x:Name="HistoryNoteText" DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="14,8" FontSize="12"
-                                       Foreground="{DynamicResource QuickManageAmberForegroundBrush}" Visibility="Collapsed" />
+                                       Foreground="{DynamicResource AxialThemeStatusWarningBrush}" Visibility="Collapsed" />
                             <Grid>
                                 <ListBox x:Name="HistoryList" Style="{StaticResource SideList}" ItemTemplate="{StaticResource RunRow}"
                                          SelectionChanged="History_SelectionChanged" AutomationProperties.Name="Completed job executions">
@@ -354,7 +356,7 @@
                             </Grid.RowDefinitions>
                             <DockPanel Margin="0,0,0,12">
                                 <Button x:Name="OpenStepButton" DockPanel.Dock="Right" Click="OpenStep_Click" VerticalAlignment="Center"
-                                        Style="{StaticResource Action}" Foreground="{DynamicResource QuickManageBlueForegroundBrush}" Visibility="Collapsed" Margin="8,0,0,0">
+                                        Style="{StaticResource Action}" Visibility="Collapsed" Margin="8,0,0,0">
                                     <StackPanel Orientation="Horizontal">
                                         <Path Style="{StaticResource Icon}" Data="{StaticResource Code}" />
                                         <TextBlock x:Name="OpenStepText" Text="Open step" />
@@ -375,30 +377,18 @@
                             </DockPanel>
                             <TextBlock x:Name="HistorySelectionNoteText" Grid.Row="1" TextWrapping="Wrap" Visibility="Collapsed"
                                        Margin="0,0,0,8" MaxHeight="55" TextTrimming="CharacterEllipsis"
-                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource QuickManageAmberForegroundBrush}" />
+                                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource AxialThemeStatusWarningBrush}" />
                             <DataGrid x:Name="HistoryEntriesGrid" Grid.Row="2" Style="{StaticResource DetailTable}" MaxHeight="200"
                                       SelectionMode="Single" SelectionUnit="FullRow" SelectionChanged="HistoryEntry_SelectionChanged"
                                       Visibility="Collapsed" CanUserSortColumns="False" ColumnHeaderHeight="32" RowHeight="37" CanUserResizeRows="False"
-                                      HorizontalGridLinesBrush="{DynamicResource QuickManageLineBrush}" BorderBrush="{DynamicResource QuickManageLineBrush}"
+                                      HorizontalGridLinesBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}"
                                       AutomationProperties.Name="Steps and attempts for the selected execution">
                                 <DataGrid.Resources>
-                                    <Style TargetType="DataGridRow">
-                                        <Setter Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
-                                        <Style.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource QuickManageHoverBrush}" /></Trigger>
-                                            <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource QuickManageSelectionBrush}" /></Trigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                    <Style TargetType="DataGridCell">
-                                        <Setter Property="Background" Value="Transparent" />
+                                    <Style TargetType="DataGridCell" BasedOn="{StaticResource AxialThemedDataGridCellStyle}">
                                         <Setter Property="BorderThickness" Value="0" />
-                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
                                         <Setter Property="ToolTip" Value="{Binding EntryLabel}" />
                                     </Style>
                                     <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource AxialThemedDataGridColumnHeaderStyle}">
-                                        <Setter Property="Background" Value="{DynamicResource QuickManageSurfaceBrush}" />
-                                        <Setter Property="Foreground" Value="{DynamicResource QuickManageMutedBrush}" />
                                         <Setter Property="Padding" Value="9,4" />
                                         <Setter Property="FontSize" Value="12" />
                                         <Setter Property="BorderThickness" Value="0" />
@@ -413,7 +403,7 @@
                                                         <Style TargetType="Border">
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
-                                                                    <Setter Property="BorderBrush" Value="{DynamicResource QuickManageBlueForegroundBrush}" />
+                                                                    <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
                                                                     <Setter Property="TextElement.FontWeight" Value="SemiBold" />
                                                                 </DataTrigger>
                                                             </Style.Triggers>
@@ -427,7 +417,7 @@
                                     <DataGridTemplateColumn Header="Outcome" Width="1.2*" MinWidth="100">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
-                                                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource Outcome}" Focusable="False" Margin="8,0,0,0" VerticalContentAlignment="Center" />
+                                                <ContentControl Style="{StaticResource AttemptOutcome}" Content="{Binding}" ContentTemplate="{StaticResource Outcome}" Focusable="False" Margin="8,0,0,0" VerticalContentAlignment="Center" />
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -441,17 +431,23 @@
                                                                  ToolTip="Share of total run duration" AutomationProperties.Name="Fraction of run duration">
                                                         <ProgressBar.Style>
                                                             <Style TargetType="ProgressBar">
-                                                                <Setter Property="Foreground" Value="{DynamicResource QuickManageDurationBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource AxialThemeChartBrush}" />
                                                                 <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter Property="Foreground" Value="{DynamicResource QuickManageRedForegroundBrush}" /></DataTrigger>
-                                                                    <DataTrigger Binding="{Binding Item.RunStatus}" Value="2"><Setter Property="Foreground" Value="{DynamicResource QuickManageAmberForegroundBrush}" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Item.RunStatus}" Value="0"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusErrorBrush}" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Item.RunStatus}" Value="2"><Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusWarningBrush}" /></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridSelectionTextBrush}" />
+                                                                    </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
                                                         </ProgressBar.Style>
                                                         <ProgressBar.Template>
                                                             <ControlTemplate TargetType="ProgressBar">
                                                                 <Grid x:Name="PART_Track">
-                                                                    <Border CornerRadius="2" Background="{DynamicResource QuickManageLineBrush}" />
+                                                                    <Border CornerRadius="2" BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}" BorderThickness="1" />
                                                                     <Border x:Name="PART_Indicator" CornerRadius="2" HorizontalAlignment="Left" Background="{TemplateBinding Foreground}" />
                                                                 </Grid>
                                                             </ControlTemplate>
@@ -463,7 +459,7 @@
                                     </DataGridTemplateColumn>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <Border Grid.Row="3" x:Name="MessageTabs" Visibility="Collapsed" Margin="0,9,0,0" BorderBrush="{DynamicResource QuickManageLineBrush}" BorderThickness="0,0,0,1">
+                            <Border Grid.Row="3" x:Name="MessageTabs" Visibility="Collapsed" Margin="0,9,0,0" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1">
                                 <DockPanel>
                                     <Button DockPanel.Dock="Right" Style="{StaticResource Quiet}" Click="CopyMessage_Click" VerticalAlignment="Center" ToolTip="Copy the message and SQL error details">
                                         <StackPanel Orientation="Horizontal"><Path Style="{StaticResource Icon}" Data="{StaticResource Copy}" /><TextBlock Text="Copy" /></StackPanel>
@@ -475,11 +471,11 @@
                                 </DockPanel>
                             </Border>
                             <Border Grid.Row="4" Margin="0,9,0,0" Padding="7,3" HorizontalAlignment="Left" CornerRadius="3"
-                                    Background="{DynamicResource QuickManageSurfaceBrush}" Visibility="{Binding Visibility, ElementName=HistoryContextText}">
+                                    Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Visibility="{Binding Visibility, ElementName=HistoryContextText}">
                                 <TextBlock x:Name="HistoryContextText" FontWeight="SemiBold" FontSize="12" Visibility="Collapsed" />
                             </Border>
                             <TextBox x:Name="HistoryMessageText" Grid.Row="5" IsReadOnly="True" TextWrapping="Wrap" Padding="0,9" BorderThickness="0"
-                                     Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
+                                     Background="{DynamicResource AxialThemeInputBackgroundBrush}" Foreground="{DynamicResource AxialThemeInputForegroundBrush}"
                                      FontFamily="Consolas" FontSize="14" Text="Select a run to load its steps and messages."
                                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Execution message" />
                         </Grid>
@@ -496,7 +492,7 @@
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="18,16">
                         <StackPanel>
                             <TextBlock Text="Job properties" Style="{StaticResource Heading}" Margin="0,0,0,12" />
-                            <Border BorderThickness="1" BorderBrush="{DynamicResource QuickManageLineBrush}" CornerRadius="4">
+                            <Border BorderThickness="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" CornerRadius="4">
                                 <Grid>
                                     <Grid.Resources>
                                         <Style x:Key="Field" TargetType="TextBlock" BasedOn="{StaticResource Meta}">
@@ -513,8 +509,8 @@
                                         <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                         <RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
-                                    <Border Grid.Row="1" Grid.ColumnSpan="4" Background="{DynamicResource QuickManageSurfaceBrush}" />
-                                    <Border Grid.Row="3" Grid.ColumnSpan="4" Background="{DynamicResource QuickManageSurfaceBrush}" />
+                                    <Border Grid.Row="1" Grid.ColumnSpan="4" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" />
+                                    <Border Grid.Row="3" Grid.ColumnSpan="4" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" />
                                     <TextBlock Text="Description" Style="{StaticResource Field}" /><TextBlock x:Name="DescriptionText" Grid.Column="1" Grid.ColumnSpan="3" />
                                     <TextBlock Grid.Row="1" Text="Owner" Style="{StaticResource Field}" /><TextBlock Grid.Row="1" Grid.Column="1" x:Name="DetailsOwner" />
                                     <TextBlock Grid.Row="1" Grid.Column="2" Text="Category" Style="{StaticResource Field}" /><TextBlock Grid.Row="1" Grid.Column="3" x:Name="CategoryText" />
@@ -535,7 +531,7 @@
                                 <TextBlock Text="Schedules" Style="{StaticResource Heading}" Margin="0,0,12,0" />
                                 <TextBlock x:Name="ScheduleStatusText" Style="{StaticResource Meta}" Text="Loading schedules..." TextWrapping="Wrap" />
                             </WrapPanel>
-                            <DataGrid x:Name="SchedulesGrid" Style="{StaticResource DetailTable}" BorderBrush="{DynamicResource QuickManageLineBrush}"
+                            <DataGrid x:Name="SchedulesGrid" Style="{StaticResource DetailTable}" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}"
                                       MaxHeight="360" MinHeight="65" MinRowHeight="36" ColumnHeaderHeight="32" AutomationProperties.Name="Job schedules">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Schedule" Binding="{Binding Name}" Width="190" ElementStyle="{StaticResource DetailValue}" />

@@ -20,12 +20,13 @@
             <Style x:Key="FieldName" TargetType="TextBlock">
                 <Setter Property="Width" Value="64" />
                 <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Opacity" Value="0.8" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}" />
             </Style>
             <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
                 <Setter Property="Background" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="0" />
-                <Setter Property="Padding" Value="7,4" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Padding" Value="6,3" />
                 <Setter Property="MinWidth" Value="28" />
                 <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
             </Style>
@@ -52,13 +53,19 @@
                                 <ContentPresenter />
                             </Border>
                             <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}" />
-                                    <Setter Property="FontWeight" Value="SemiBold" />
-                                    <Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource AxialThemeLinkBrush}" />
-                                </Trigger>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Line" Property="Background" Value="{DynamicResource AxialThemeButtonHoverBrush}" />
+                                    <Setter TargetName="Line" Property="Background" Value="{DynamicResource AxialThemeTabHeaderHoverBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderHoverTextBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Line" Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter TargetName="Line" Property="BorderBrush" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Line" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <Setter TargetName="Line" Property="BorderThickness" Value="1,1,1,2" />
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -90,7 +97,7 @@
                                 <TextBlock Style="{StaticResource FieldName}" Text="From" />
                                 <CheckBox x:Name="CopySelf" DockPanel.Dock="Right" Margin="12,0,0,0" Content="Cc myself" VerticalAlignment="Center" />
                                 <ComboBox x:Name="Senders" DisplayMemberPath="DisplayName" AutomationProperties.Name="From"
-                                          VerticalAlignment="Center" MinHeight="27" BorderThickness="0" Background="Transparent"
+                                          VerticalAlignment="Center" MinHeight="27"
                                           ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" />
                             </DockPanel>
                         </Border>
@@ -119,7 +126,7 @@
                         <Border Style="{StaticResource FieldRow}">
                             <DockPanel>
                                 <TextBlock Style="{StaticResource FieldName}" Text="Subject" />
-                                <TextBox x:Name="Subject" AutomationProperties.Name="Subject" Background="Transparent"
+                                <TextBox x:Name="Subject" AutomationProperties.Name="Subject"
                                          MaxLength="255" FontSize="14" FontWeight="SemiBold" BorderThickness="0" VerticalContentAlignment="Center" />
                             </DockPanel>
                         </Border>
@@ -154,12 +161,14 @@
                     <Grid Grid.Row="1" Margin="0,9">
                         <RichTextBox x:Name="Message" AutomationProperties.Name="Message" BorderThickness="0" Padding="0,4"
                                      AllowDrop="False" FontSize="14" VerticalScrollBarVisibility="Auto"
-                                     Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}">
+                                     Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
+                                     CaretBrush="{DynamicResource AxialThemeForegroundBrush}">
                             <RichTextBox.Resources><Style TargetType="Paragraph"><Setter Property="Margin" Value="0,0,0,8" /></Style></RichTextBox.Resources>
                         </RichTextBox>
                         <RichTextBox x:Name="Rendered" AutomationProperties.Name="Message preview" IsReadOnly="True"
                                      BorderThickness="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
-                                     HorizontalScrollBarVisibility="Auto" Background="{DynamicResource AxialThemeBackgroundBrush}" />
+                                     HorizontalScrollBarVisibility="Auto" Background="{DynamicResource AxialThemeBackgroundBrush}"
+                                     Foreground="{DynamicResource AxialThemeForegroundBrush}" />
                         <Grid x:Name="FilePreview" Visibility="Collapsed">
                             <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
                             <ComboBox x:Name="Sheets" AutomationProperties.Name="Attachment sheets" SelectionChanged="Sheets_Changed"
@@ -175,8 +184,8 @@
                     <Border Grid.Row="2" x:Name="AttachmentCard" CornerRadius="5" Padding="12,8" Visibility="Collapsed"
                             BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1">
                         <DockPanel>
-                            <Border Width="32" Height="36" CornerRadius="3" Background="#10764C" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <TextBlock Text="&#xE80A;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="19"
+                            <Border Width="32" Height="36" CornerRadius="3" Background="{DynamicResource AxialThemeGridHeaderBackgroundBrush}" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <TextBlock Text="&#xE80A;" FontFamily="Segoe MDL2 Assets" Foreground="{DynamicResource AxialThemeGridHeaderForegroundBrush}" FontSize="19"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
                             <Button x:Name="OpenAttachment" Style="{StaticResource Link}" DockPanel.Dock="Right" Click="OpenAttachment_Click"
@@ -186,12 +195,12 @@
                                     <Button x:Name="Rename" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="&#xE70F;"
                                             FontFamily="Segoe MDL2 Assets" ToolTip="Rename attachment" AutomationProperties.Name="Rename attachment"
                                             Click="Rename_Click" />
-                                    <TextBox x:Name="FileName" IsReadOnly="True" Background="Transparent" BorderThickness="0" FontWeight="SemiBold"
+                                    <TextBox x:Name="FileName" IsReadOnly="True" BorderThickness="0" FontWeight="SemiBold"
                                              AutomationProperties.Name="Attachment name" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                              LostKeyboardFocus="FileName_Commit" KeyDown="FileName_KeyDown"
                                              Padding="0" VerticalContentAlignment="Center" />
                                 </DockPanel>
-                                <TextBlock x:Name="FileDetails" FontSize="12" Opacity=".8" TextWrapping="Wrap" />
+                                <TextBlock x:Name="FileDetails" FontSize="12" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" TextWrapping="Wrap" />
                             </StackPanel>
                         </DockPanel>
                     </Border>
@@ -200,7 +209,7 @@
                         BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
                     <StackPanel x:Name="OptionsStack" VerticalAlignment="Top">
                         <DockPanel>
-                            <TextBlock x:Name="SelectionSummary" DockPanel.Dock="Right" Opacity=".8" VerticalAlignment="Center" />
+                            <TextBlock x:Name="SelectionSummary" DockPanel.Dock="Right" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" VerticalAlignment="Center" />
                             <TextBlock Text="Result sets" FontSize="14" FontWeight="SemiBold" />
                         </DockPanel>
                         <Border BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1" CornerRadius="4"
@@ -211,7 +220,7 @@
                                         <DataTemplate>
                                             <Border BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1" Padding="10,9">
                                                 <DockPanel>
-                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Rows}" Opacity=".8" VerticalAlignment="Center" />
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding Rows}" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" VerticalAlignment="Center" />
                                                     <CheckBox Content="{Binding Name}" ToolTip="{Binding Columns}" VerticalAlignment="Center"
                                                               IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, NotifyOnSourceUpdated=True}"
                                                               SourceUpdated="Export_Changed" />
@@ -236,7 +245,7 @@
                             <ComboBox x:Name="RowLimit" DockPanel.Dock="Right" SelectionChanged="Export_Changed" Width="70"
                                       MinHeight="28" AutomationProperties.Name="Inline rows per table" />
                         </DockPanel>
-                        <TextBlock x:Name="DeliveryHint" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Opacity=".85" />
+                        <TextBlock x:Name="DeliveryHint" Margin="0,8,0,0" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" />
                         <Border Height="1" Background="{DynamicResource AxialThemeSubtleBorderBrush}" Margin="0,17" />
                         <CheckBox x:Name="IncludeFooter" Content="Include server and database" ToolTip="Show in the footer and default subject. Edited subjects are preserved." Checked="Export_Changed" Unchecked="Export_Changed" />
                         <CheckBox x:Name="IncludeSource" Content="Include SQL in workbook" Checked="Export_Changed" Unchecked="Export_Changed" Margin="0,12,0,0" />
@@ -264,8 +273,8 @@
                         <TextBlock x:Name="SendText" FontWeight="SemiBold" Text="Send" />
                     </StackPanel>
                 </Button>
-                <TextBlock Text="Ctrl + Enter" x:Name="Shortcut" VerticalAlignment="Center" Margin="12,0" Opacity=".75" FontSize="12" />
-                <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center" Opacity=".85">
+                <TextBlock Text="Ctrl + Enter" x:Name="Shortcut" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" FontSize="12" />
+                <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center" TextElement.Foreground="{DynamicResource AxialThemeMutedForegroundBrush}">
                     <StackPanel Orientation="Horizontal" Margin="12,3,0,3">
                         <TextBlock Style="{StaticResource Glyph}" Text="&#xE968;" />
                         <TextBlock x:Name="Server" TextTrimming="CharacterEllipsis" MaxWidth="215" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />

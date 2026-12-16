@@ -11,15 +11,15 @@ namespace AxialSqlTools
     // buckets, including explicit NaNs for periods when no measurement was made.
     internal sealed class HealthChart : FrameworkElement
     {
-        private static readonly Brush[] Light = Palette(0xDF6650, 0x2884D1, 0x249C94, 0xA1B3CA, 0x096AC3, 0xCC483A, 0x12734C);
-        private static readonly Brush[] Dark = Palette(0xFA8E78, 0x54A8F3, 0x5BC9B5, 0x8FA0BA, 0x70B5FE, 0xFA8879, 0x73D8AB);
+        // The legend, stacked bars and hover readout use the same brushes in wait group order.
+        private static readonly string[] SeriesKeys =
+        {
+            "AxialThemeStatusWarningBrush", "AxialThemeChartBrush",
+            "AxialThemeChartSecondaryBrush", "AxialThemeMutedForegroundBrush"
+        };
+        private Brush[] series;
         private static readonly Typeface Font = new Typeface("Segoe UI");
         private static readonly Typeface Bold = new Typeface("Segoe UI Semibold");
-        private static readonly DependencyProperty BackgroundProperty = DependencyProperty.Register(
-            "ChartBackground", typeof(Brush), typeof(HealthChart),
-            new FrameworkPropertyMetadata(SystemColors.WindowBrush, FrameworkPropertyMetadataOptions.AffectsRender,
-                (d, e) => ((HealthChart)d).drawing = null));
-
         private IReadOnlyList<DateTime> times = Array.Empty<DateTime>();
         private IReadOnlyList<double[]> values = Array.Empty<double[]>();
         private string[] labels = Array.Empty<string>();
@@ -35,35 +35,60 @@ namespace AxialSqlTools
         public HealthChart()
         {
             ClipToBounds = true;
-            SetResourceReference(BackgroundProperty, "AxialThemeBackgroundBrush");
         }
 
-        private static Brush[] Palette(params int[] colors)
+        internal void RefreshTheme()
         {
-            return Array.ConvertAll(colors, value =>
+            series = null;
+            Redraw();
+        }
+
+        internal Brush SeriesBrush(int index)
+        {
+            if (series == null) series = CreateSeriesBrushes();
+            return series[index % series.Length];
+        }
+
+        private Brush[] CreateSeriesBrushes()
+        {
+            var brushes = Array.ConvertAll(SeriesKeys, key => TryFindResource(key) as Brush ?? Foreground);
+            var distinct = new HashSet<Color>();
+            if (!SystemParameters.HighContrast &&
+                Array.TrueForAll(brushes, brush => brush is SolidColorBrush solid && distinct.Add(solid.Color)))
+                return brushes;
+
+            // High Contrast and monochrome themes can produce four identical solid fills.
+            // Keep the first solid and cut stripes, diagonals and dots out of the others.
+            var background = TryFindResource("AxialThemeBackgroundBrush") as Brush ?? SystemColors.WindowBrush;
+            var tile = new Rect(0, 0, 6, 6);
+            var stroke = new Pen(background, 2);
+            for (int i = 1; i < brushes.Length; i++)
             {
-                var brush = new SolidColorBrush(Color.FromRgb((byte)(value >> 16), (byte)(value >> 8), (byte)value));
-                brush.Freeze();
-                return (Brush)brush;
-            });
+                var pattern = new DrawingGroup();
+                using (var dc = pattern.Open())
+                {
+                    dc.DrawRectangle(brushes[i], null, tile);
+                    if (i == 1) dc.DrawLine(stroke, new Point(0, 3), new Point(6, 3));
+                    else if (i == 2) dc.DrawLine(stroke, tile.BottomLeft, tile.TopRight);
+                    else dc.DrawEllipse(background, null, new Point(3, 3), 1.75, 1.75);
+                }
+                brushes[i] = new DrawingBrush(pattern)
+                {
+                    TileMode = TileMode.Tile, Viewport = tile, Viewbox = tile,
+                    ViewportUnits = BrushMappingMode.Absolute, ViewboxUnits = BrushMappingMode.Absolute
+                };
+            }
+            return brushes;
         }
-
-        private static Brush[] ColorsFor(FrameworkElement scope)
-        {
-            var background = scope.TryFindResource("AxialThemeBackgroundBrush") as SolidColorBrush;
-            return VsThemeBrushResolver.GetRelativeLuminance(background?.Color ?? SystemColors.WindowColor) < 0.5 ? Dark : Light;
-        }
-
-        internal static Brush SeriesBrush(FrameworkElement scope, int index) => ColorsFor(scope)[index % 4];
 
         internal bool IsVisibleSeries(int index) => !hidden.Contains(index);
 
         internal void ToggleSeries(int index)
         {
-            if (index < 0 || index >= 4) return;
+            if (index < 0 || index >= SeriesKeys.Length) return;
             if (!hidden.Add(index)) hidden.Remove(index);
             // Clicking the last visible category restores the complete stack.
-            if (hidden.Count == 4) hidden.Clear();
+            if (hidden.Count == SeriesKeys.Length) hidden.Clear();
             Redraw();
         }
 
@@ -191,12 +216,14 @@ namespace AxialSqlTools
             }
 
             bool blocked = labels[0].StartsWith("Blocked", StringComparison.OrdinalIgnoreCase);
-            var colors = ColorsFor(this);
+            string lineKey = alert ? "AxialThemeStatusErrorBrush" :
+                sparkline && blocked ? "AxialThemeStatusSuccessBrush" : "AxialThemeChartBrush";
+            var line = TryFindResource(lineKey) as Brush ?? Foreground;
             if (sparkline)
             {
                 area = new Rect(1, 2, ActualWidth - 2, ActualHeight - 4);
                 if (blocked) min = 0;
-                DrawLine(dc, totals, min, Math.Max(max, min + 1), colors[alert ? 5 : blocked ? 6 : 4]);
+                DrawLine(dc, totals, min, Math.Max(max, min + 1), line);
                 return;
             }
 
@@ -216,11 +243,11 @@ namespace AxialSqlTools
                         double height = Value(i, j) / top * area.Height;
                         bottom -= height;
                         if (height > 0)
-                            dc.DrawRectangle(colors[j % 4], null, new Rect(area.Left + (i + .09) * width, bottom, .82 * width, height));
+                            dc.DrawRectangle(SeriesBrush(j), null, new Rect(area.Left + (i + .09) * width, bottom, .82 * width, height));
                     }
                 }
             }
-            else DrawLine(dc, totals, 0, top, colors[alert ? 5 : 4]);
+            else DrawLine(dc, totals, 0, top, line);
         }
 
         private double X(int index) => area.Left + (index + (stacked || Count == 1 ? .5 : 1)) * area.Width / Count;
@@ -228,8 +255,12 @@ namespace AxialSqlTools
         private void DrawLine(DrawingContext dc, double[] data, double min, double max, Brush color)
         {
             var pen = new Pen(color, sparkline ? 1.55 : 2) { LineJoin = PenLineJoin.Round };
-            var fill = color.Clone();
-            fill.Opacity = .09;
+            Brush fill = null;
+            if (!SystemParameters.HighContrast)
+            {
+                fill = color.CloneCurrentValue();
+                fill.Opacity = .09;
+            }
             double Y(int i) => area.Bottom - (data[i] - min) / (max - min) * area.Height;
 
             // Each contiguous run gets its own area. Never draw a bridge over missing data.
@@ -271,6 +302,7 @@ namespace AxialSqlTools
             area = new Rect(left, 9, ActualWidth - left - 4, ActualHeight - 34);
             dc.DrawRectangle(Brushes.Transparent, null, area);
             var grid = new Pen(Rule, 1);
+            if (SystemParameters.HighContrast) grid.DashStyle = DashStyles.Dot;
             for (int i = 0; i < ticks.Length; i++)
             {
                 var label = ticks[i];
@@ -343,8 +375,11 @@ namespace AxialSqlTools
         private void DrawHover(DrawingContext dc, int index)
         {
             double x = X(index);
-            var text = Foreground;
-            dc.DrawLine(new Pen(text, 1), new Point(x, area.Top), new Point(x, area.Bottom));
+            if (SystemParameters.HighContrast)
+                dc.DrawLine(new Pen(SystemColors.WindowBrush, 3), new Point(x, area.Top), new Point(x, area.Bottom));
+            dc.DrawLine(new Pen(Foreground, 1), new Point(x, area.Top), new Point(x, area.Bottom));
+            var text = TryFindResource("AxialThemeToolTipForegroundBrush") as Brush ?? SystemColors.InfoTextBrush;
+            var background = TryFindResource("AxialThemeToolTipBackgroundBrush") as Brush ?? SystemColors.InfoBrush;
             double total = Total(index);
             bool missing = double.IsNaN(total);
             int rows = stacked && !missing ? labels.Length - hidden.Count : 0;
@@ -353,7 +388,7 @@ namespace AxialSqlTools
             double height = 33 + (rows + 1) * rowHeight;
             double left = x + width + 12 <= ActualWidth ? x + 10 : Math.Max(0, x - width - 10);
             var box = new Rect(left, 3, width, height);
-            dc.DrawRoundedRectangle((Brush)GetValue(BackgroundProperty), new Pen(Rule, 1), box, 4, 4);
+            dc.DrawRoundedRectangle(background, new Pen(text, 1), box, 4, 4);
             dc.DrawText(Text(times[index].ToLocalTime().ToString("HH:mm:ss"), text, true), new Point(left + 9, 9));
 
             double y = 28;
@@ -364,8 +399,8 @@ namespace AxialSqlTools
                 double start = left + 9;
                 if (color != null)
                 {
-                    dc.DrawRectangle(color, null, new Rect(start, y + 4, 8, 8));
-                    start += 13;
+                    dc.DrawRectangle(color, new Pen(text, 1), new Rect(start, y + 3, 11, 11));
+                    start += 16;
                 }
                 double end = box.Right - number.Width - 9;
                 name.MaxTextWidth = Math.Max(1, end - start - 5);
@@ -381,7 +416,7 @@ namespace AxialSqlTools
             {
                 if (stacked)
                     for (int j = 0; j < labels.Length; j++)
-                        if (IsVisibleSeries(j)) Row(labels[j], Value(index, j).ToString("N2"), SeriesBrush(this, j));
+                        if (IsVisibleSeries(j)) Row(labels[j], Value(index, j).ToString("N2"), SeriesBrush(j));
                 string suffix = unit.Length > 0 && char.IsLetter(unit[0]) ? " " + unit : unit;
                 Row(stacked ? "Shown" : labels[0], total.ToString("#,0.##") + suffix, null);
             }
