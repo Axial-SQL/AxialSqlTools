@@ -2,38 +2,40 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
                     xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework">
-    <SolidColorBrush x:Key="AxialThemeBackgroundBrush" Color="White" />
-    <SolidColorBrush x:Key="AxialThemeForegroundBrush" Color="Black" />
-    <SolidColorBrush x:Key="AxialThemeBorderBrush" Color="#707070" />
-    <SolidColorBrush x:Key="AxialThemeSubtleBorderBrush" Color="#909090" />
-    <SolidColorBrush x:Key="AxialThemeHeaderBackgroundBrush" Color="#F3F3F3" />
-    <SolidColorBrush x:Key="AxialThemeLinkBrush" Color="#0067C0" />
-    <SolidColorBrush x:Key="AxialThemeAccentBrush" Color="#007ACC" />
-    <SolidColorBrush x:Key="AxialThemeStatusErrorBrush" Color="#A1260D" />
-    <SolidColorBrush x:Key="AxialThemeStatusSuccessBrush" Color="#107C10" />
-    <SolidColorBrush x:Key="AxialThemeTabHeaderBackgroundBrush" Color="#F5F5F5" />
-    <SolidColorBrush x:Key="AxialThemeTabHeaderHoverBrush" Color="#EBEBEB" />
-    <SolidColorBrush x:Key="AxialThemeTabHeaderSelectedBrush" Color="#E0E0E0" />
-    <SolidColorBrush x:Key="AxialThemeButtonBackgroundBrush" Color="#F7F7F7" />
-    <SolidColorBrush x:Key="AxialThemeButtonHoverBrush" Color="#F0F0F0" />
-    <SolidColorBrush x:Key="AxialThemeButtonPressedBrush" Color="#E6E6E6" />
-    <SolidColorBrush x:Key="AxialThemePrimaryButtonBackgroundBrush" Color="#007ACC" />
-    <SolidColorBrush x:Key="AxialThemePrimaryButtonHoverBrush" Color="#1A86D9" />
-    <SolidColorBrush x:Key="AxialThemePrimaryButtonPressedBrush" Color="#006AB0" />
-    <SolidColorBrush x:Key="AxialThemePrimaryButtonForegroundBrush" Color="White" />
-    <SolidColorBrush x:Key="AxialThemeDangerButtonBackgroundBrush" Color="#A1260D" />
-    <SolidColorBrush x:Key="AxialThemeDangerButtonHoverBrush" Color="#B23218" />
-    <SolidColorBrush x:Key="AxialThemeDangerButtonPressedBrush" Color="#8D1F0A" />
-    <SolidColorBrush x:Key="AxialThemeDangerButtonForegroundBrush" Color="White" />
-    <SolidColorBrush x:Key="AxialThemeGridHeaderBackgroundBrush" Color="#F3F3F3" />
-    <SolidColorBrush x:Key="AxialThemeGridAlternateRowBrush" Color="#FAFAFA" />
-    <SolidColorBrush x:Key="AxialThemeGridSelectionBrush" Color="#E0E0E0" />
-    <SolidColorBrush x:Key="AxialThemeDiffInsertedBackgroundBrush" Color="#E1FFE1" />
-    <SolidColorBrush x:Key="AxialThemeDiffInsertedForegroundBrush" Color="#000000" />
-    <SolidColorBrush x:Key="AxialThemeDiffDeletedBackgroundBrush" Color="#F7D6D6" />
-    <SolidColorBrush x:Key="AxialThemeDiffDeletedForegroundBrush" Color="#000000" />
-    <SolidColorBrush x:Key="AxialThemeDiffModifiedBackgroundBrush" Color="#E6E6E6" />
-    <SolidColorBrush x:Key="AxialThemeDiffModifiedForegroundBrush" Color="#000000" />
+    <!-- Use system colors before the SSMS shell supplies the active theme. -->
+    <SolidColorBrush x:Key="AxialThemeGridHeaderForegroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeMutedForegroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeChartBrush" Color="{DynamicResource {x:Static SystemColors.HotTrackColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeChartSecondaryBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeStatusWarningBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeForegroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeBorderBrush" Color="{DynamicResource {x:Static SystemColors.ActiveBorderColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeSubtleBorderBrush" Color="{DynamicResource {x:Static SystemColors.ActiveBorderColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeHeaderBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeLinkBrush" Color="{DynamicResource {x:Static SystemColors.HotTrackColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeAccentBrush" Color="{DynamicResource {x:Static SystemColors.HotTrackColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeStatusErrorBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeStatusSuccessBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeTabHeaderBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeTabHeaderHoverBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeTabHeaderSelectedBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeButtonBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeButtonHoverBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeButtonPressedBrush" Color="{DynamicResource {x:Static SystemColors.ControlColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemePrimaryButtonBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemePrimaryButtonForegroundBrush" Color="{DynamicResource {x:Static SystemColors.HighlightTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDangerButtonBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDangerButtonForegroundBrush" Color="{DynamicResource {x:Static SystemColors.HighlightTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeGridHeaderBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeGridAlternateRowBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeGridSelectionBrush" Color="{DynamicResource {x:Static SystemColors.HighlightColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDiffInsertedBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDiffInsertedForegroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDiffDeletedBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDiffDeletedForegroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDiffModifiedBackgroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowColorKey}}" />
+    <SolidColorBrush x:Key="AxialThemeDiffModifiedForegroundBrush" Color="{DynamicResource {x:Static SystemColors.WindowTextColorKey}}" />
 
     <SolidColorBrush x:Key="AxialThemeGridSelectionTextBrush" Color="{DynamicResource {x:Static SystemColors.HighlightTextColorKey}}" />
     <SolidColorBrush x:Key="AxialThemeDisabledForegroundBrush" Color="{DynamicResource {x:Static SystemColors.GrayTextColorKey}}" />
@@ -256,7 +258,7 @@
     <Style TargetType="ComboBox">
         <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeBorderBrush}" />
         <Setter Property="Background" Value="{DynamicResource AxialThemeButtonBackgroundBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonForegroundBrush}" />
         <Setter Property="Padding" Value="4,2" />
         <Setter Property="MaxDropDownHeight" Value="300" />
         <Setter Property="Template">
@@ -283,12 +285,11 @@
                                                   ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" />
 
                                 <Border Grid.Column="1"
-                                    Background="{DynamicResource AxialThemeButtonBackgroundBrush}"
                                         BorderBrush="{TemplateBinding BorderBrush}"
                                         BorderThickness="1,0,0,0">
                                     <Path HorizontalAlignment="Center"
                                           VerticalAlignment="Center"
-                                          Fill="{DynamicResource AxialThemeForegroundBrush}"
+                                          Fill="{TemplateBinding Foreground}"
                                           Data="M 0 0 L 8 0 L 4 5 Z" />
                                 </Border>
                             </Grid>
@@ -339,6 +340,7 @@
                         </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="ComboBorder" Property="Background" Value="{DynamicResource AxialThemeButtonHoverBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" />
@@ -396,6 +398,9 @@
                                           RecognizesAccessKey="True" />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource AxialThemeAccentBrush}" />
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource AxialThemeButtonHoverBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
@@ -405,6 +410,7 @@
                             <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonPressedTextBrush}" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
@@ -422,100 +428,19 @@
         <Setter Property="Background" Value="{DynamicResource AxialThemePrimaryButtonBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AxialThemePrimaryButtonForegroundBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AxialThemePrimaryButtonBackgroundBrush}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="ButtonBorder"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="2"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          RecognizesAccessKey="True" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource AxialThemePrimaryButtonHoverBrush}" />
-                            <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource AxialThemePrimaryButtonHoverBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource AxialThemePrimaryButtonForegroundBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource AxialThemePrimaryButtonPressedBrush}" />
-                            <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource AxialThemePrimaryButtonPressedBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource AxialThemePrimaryButtonForegroundBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
         <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource AxialThemePrimaryButtonHoverBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemePrimaryButtonHoverBrush}" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Background" Value="{DynamicResource AxialThemePrimaryButtonPressedBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemePrimaryButtonPressedBrush}" />
-            </Trigger>
             <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeSubtleBorderBrush}" />
                 <Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" />
             </Trigger>
         </Style.Triggers>
     </Style>
 
-    <Style x:Key="AxialDangerButtonStyle" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+    <Style x:Key="AxialDangerButtonStyle" TargetType="Button" BasedOn="{StaticResource AxialPrimaryButtonStyle}">
         <Setter Property="Background" Value="{DynamicResource AxialThemeDangerButtonBackgroundBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource AxialThemeDangerButtonForegroundBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeDangerButtonBackgroundBrush}" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="ButtonBorder"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="2"
-                            Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="Center"
-                                          VerticalAlignment="Center"
-                                          RecognizesAccessKey="True" />
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource AxialThemeDangerButtonHoverBrush}" />
-                            <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource AxialThemeDangerButtonHoverBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeDangerButtonForegroundBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource AxialThemeDangerButtonPressedBrush}" />
-                            <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{DynamicResource AxialThemeDangerButtonPressedBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeDangerButtonForegroundBrush}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-        <Style.Triggers>
-            <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Background" Value="{DynamicResource AxialThemeDangerButtonHoverBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeDangerButtonHoverBrush}" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-                <Setter Property="Background" Value="{DynamicResource AxialThemeDangerButtonPressedBrush}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeDangerButtonPressedBrush}" />
-            </Trigger>
-            <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Foreground" Value="{DynamicResource AxialThemeDisabledForegroundBrush}" />
-            </Trigger>
-        </Style.Triggers>
+        <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeStatusErrorBrush}" />
     </Style>
 
     <Style TargetType="ListBox">
@@ -611,7 +536,7 @@
 
     <Style TargetType="DataGridColumnHeader">
         <Setter Property="Background" Value="{DynamicResource AxialThemeGridHeaderBackgroundBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridHeaderForegroundBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeBorderBrush}" />
         <Setter Property="BorderThickness" Value="0,0,1,1" />
         <Setter Property="Padding" Value="6,4" />
@@ -619,7 +544,7 @@
 
     <Style TargetType="DataGridRowHeader">
         <Setter Property="Background" Value="{DynamicResource AxialThemeGridHeaderBackgroundBrush}" />
-        <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridHeaderForegroundBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeBorderBrush}" />
     </Style>
 

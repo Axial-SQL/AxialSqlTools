@@ -68,7 +68,7 @@
                              ToolTip="Find source text across every page in this group (Ctrl+F). Search ignores case."
                              AutomationProperties.Name="Search underlying rows" />
                     <TextBlock Text="Search all pages (Ctrl+F)" Margin="8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Opacity="0.72" IsHitTestVisible="False">
+                               Foreground="{Binding Foreground, ElementName=SearchText}" IsHitTestVisible="False">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Visibility" Value="Collapsed" />

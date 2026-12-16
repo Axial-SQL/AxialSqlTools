@@ -98,7 +98,7 @@ namespace AxialSqlTools.PivotGrid
                 // Auto precision must not turn a small, non-zero value into a visible zero.
                 if (!missing && Precision == 0 && number != 0 && formatted.Trim('-', '0', '.', '%').Length == 0)
                     formatted = number.ToString("0.###E+0" + (sheet.Percent ? "%" : ""), CultureInfo.InvariantCulture);
-                double scale = missing || Emphasis == 0 || SystemParameters.HighContrast ? 0 : sheet.Scale(row.Index, Column);
+                double scale = missing || Emphasis == 0 ? 0 : sheet.Scale(row.Index, Column);
                 string hint = sheet.Captions[Column] + Environment.NewLine + (missing ? "No value" :
                     (sheet.Percent ? number.ToString("0.############################%", CultureInfo.InvariantCulture) : full));
                 if (sheet.Calculation != PivotCalculation.Values)
@@ -373,6 +373,7 @@ namespace AxialSqlTools.PivotGrid
                 FontWeight = label ? FontWeights.Normal : FontWeights.SemiBold,
                 TextAlignment = label ? TextAlignment.Left : TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center
             };
+            text.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeGridHeaderForegroundBrush");
             var border = new Border { Width = width, Height = height, BorderThickness = new Thickness(0, 0, 1, 1),
                 Padding = new Thickness(9, 0, 9, 0), Child = text };
             border.SetResourceReference(Border.BorderBrushProperty, "AxialThemeSubtleBorderBrush");

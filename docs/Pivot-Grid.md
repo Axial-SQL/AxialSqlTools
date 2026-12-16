@@ -25,7 +25,7 @@ Check the capture mode in the tab. **Typed snapshot** distinguishes SQL nulls fr
 
 - With two or more row fields, enable **Group rows with expandable subtotals** to explore each level. Click a column header to cycle through ascending, descending and original order. Sorting keeps children with their parent and the grand total pinned.
 - Choose raw values or percentages of the row, column or grand total. **Running total**, **Change vs previous** and **% change vs previous** follow successive column groups and require at least two groups. Running totals support only sums and non-distinct counts. Missing comparisons and zero denominators appear blank.
-- Choose **Data bars**, **Heatmap** or **Plain** and adjust the displayed decimal places. Hover over a measure for its full value.
+- Choose **Data bars**, **Heatmap** or **Plain** and adjust the displayed decimal places. Hover over a measure for its full value. The grid and dialogs follow the SSMS theme. Windows High Contrast hides bars and heatmaps until you turn it off. Your choice and the pivot data stay intact.
 - Double-click a measure or total, or select it and press Enter, to see the filtered source rows for that cell. Calculated views still show the original group. Ctrl+F searches across pages. Ctrl+C copies selected cells on the current page.
 - **Export** writes a static Excel workbook or CSV with the applied calculation, visible rows in sort order, full grouping paths and grand total. Collapsed children are omitted. Use CSV for cell text longer than Excel's 32,767-character limit.
 

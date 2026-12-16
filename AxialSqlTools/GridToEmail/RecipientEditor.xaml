@@ -5,13 +5,13 @@
     <UserControl.Resources>
         <DataTemplate x:Key="RecipientChip">
             <Grid Margin="0,2,5,2">
-                <Border Background="{DynamicResource AxialThemeAccentBrush}" Opacity="0.15" CornerRadius="12"/>
+                <Border Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" CornerRadius="12"
+                        BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1"/>
                 <DockPanel Margin="8,1,3,1">
                     <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,5,0"
                                Foreground="{DynamicResource AxialThemeLinkBrush}" VerticalAlignment="Center"/>
                     <Button DockPanel.Dock="Right" Content="&#xD7;" FontSize="15" Width="20" Height="21" MinHeight="0"
-                            Margin="3,0,0,0" Padding="0" Background="Transparent" BorderThickness="0"
-                            Foreground="{DynamicResource AxialThemeLinkBrush}" Click="RemoveRecipient"
+                            Margin="3,0,0,0" Padding="0" Click="RemoveRecipient"
                             ToolTip="{Binding StringFormat='Remove {0}'}"
                             AutomationProperties.Name="{Binding StringFormat='Remove {0}'}"/>
                     <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
@@ -25,14 +25,14 @@
                       HorizontalScrollBarVisibility="Disabled">
             <WrapPanel x:Name="Recipients" Background="Transparent" MouseLeftButtonDown="PanelClick">
                 <Grid MinWidth="102" MaxWidth="{Binding ActualWidth, ElementName=Recipients}" MinHeight="27">
-                    <TextBox x:Name="AddressBox" Background="Transparent" BorderThickness="0" VerticalContentAlignment="Center"
-                             Foreground="{DynamicResource AxialThemeForegroundBrush}" Padding="2,1"
+                    <TextBox x:Name="AddressBox" Background="{DynamicResource AxialThemeInputBackgroundBrush}" BorderThickness="0" VerticalContentAlignment="Center"
+                             Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Padding="2,1"
                              AutomationProperties.Name="{Binding Path=(AutomationProperties.Name), ElementName=Editor}"
                              AutomationProperties.HelpText="Separate addresses with commas or semicolons. Use Down to browse recent recipients."
                              TextChanged="AddressChanged" PreviewTextInput="AddressTyping" DataObject.Pasting="PasteAddresses"
                              PreviewKeyDown="AddressKeyDown" LostKeyboardFocus="AddressLostFocus"
                              PreviewMouseLeftButtonUp="AddressClick"/>
-                    <TextBlock Text="Add recipient" IsHitTestVisible="False" Margin="4,0,0,0" VerticalAlignment="Center" Opacity="0.7">
+                    <TextBlock Text="Add recipient" IsHitTestVisible="False" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource AxialThemeInputForegroundBrush}" FontStyle="Italic">
                         <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Visibility" Value="Collapsed"/>
@@ -47,7 +47,8 @@
                     <Popup x:Name="SuggestionsPopup" PlacementTarget="{Binding ElementName=AddressBox}"
                            Placement="Bottom" VerticalOffset="2" Focusable="False" StaysOpen="False">
                         <ListBox x:Name="Suggestions" MinWidth="210" MaxWidth="440" MaxHeight="180" Focusable="False"
-                                 AutomationProperties.Name="Recent recipients" PreviewMouseLeftButtonDown="ChooseSuggestion"/>
+                                 Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
+                                 BorderBrush="{DynamicResource AxialThemeBorderBrush}" AutomationProperties.Name="Recent recipients" PreviewMouseLeftButtonDown="ChooseSuggestion"/>
                     </Popup>
                 </Grid>
             </WrapPanel>

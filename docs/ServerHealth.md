@@ -10,6 +10,10 @@ Open Server Health on a connected instance in Object Explorer. Each document kee
 4. Open **Incident summary** to review and copy a timestamped report. The report omits statement text, login names, file paths and Agent output. It can include instance names, session IDs and volume names.
 5. Diagnostic SQL buttons open a new editor targeted at the captured connection, or a local preview when SSMS cannot confirm the editor. Review the connection before running SQL. Diagnostics query the current instance, even while viewing a historical snapshot. The optional sp_WhoIsActive script assumes the procedure is already installed in master.
 
+## Theme and accessibility
+
+Server Health follows the active SSMS theme. Switching themes updates the dashboard, chart labels, sparklines and legend while keeping the selected snapshot and pinned chart time. In Windows High Contrast or when a theme repeats chart colors, the wait chart and its legend distinguish categories with solid, striped, diagonal and dotted fills. Use the legend to isolate a category or the arrow keys on the chart to read exact values.
+
 ## What the readings mean
 
 - **Activity** captures up to 500 sessions in blocking chains and 50 other high-CPU sessions when blocking is present or Activity is open. With multiple active requests on a session, the list prioritizes blocked requests. Counts refer to requests. Text is fetched on demand and limited to 16,384 characters. A changed login or request invalidates the lookup.

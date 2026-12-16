@@ -31,5 +31,14 @@ automated tests do not operate SQL Server or render WPF.
    failed runs and check that the active row stays pinned. Select it and let
    the job finish. Verify that the final entry replaces the live selection.
 5. Check Stop and Disable confirmations, a job with no retained history, and a
-   lost connection. The elapsed timer must freeze when status is unknown. Test
-   light, dark and high-contrast themes in wide and split document groups.
+   lost connection. The elapsed timer must freeze when status is unknown.
+6. Leave an unsaved draft open. Switch between Light, Dark, Blue and a custom
+   SSMS theme, then turn Windows High Contrast on and off. Check the current
+   draft, caret and undo history after each switch. Verify T-SQL, PowerShell
+   and CmdExec syntax, line numbers, selected text and Ctrl+F match outlines.
+7. In both wide and split document groups, check the step filter, both action
+   menus, the active run, completed runs and selected attempt. Hover selected
+   and unselected rows. The outcome icons and duration bars must remain visible.
+   In High Contrast confirm the recent-run strip distinguishes success (tall),
+   failure (short) and other outcomes (medium) and exposes the outcome via
+   keyboard focus and the screen reader. Reopen the document after a switch.

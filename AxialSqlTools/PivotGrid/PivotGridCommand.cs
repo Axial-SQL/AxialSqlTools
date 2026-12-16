@@ -9,7 +9,6 @@ using System.ComponentModel.Design;
 using System.Threading.Tasks;
 using System.Globalization;
 using System.Text.RegularExpressions;
-using System.Windows;
 
 namespace AxialSqlTools.PivotGrid
 {
@@ -79,6 +78,13 @@ namespace AxialSqlTools.PivotGrid
             return first;
         }
 
+        private static void ShowInformation(string message)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            VsShellUtilities.ShowMessageBox(owner, message, "Pivot Grid", OLEMSGICON.OLEMSGICON_INFO,
+                OLEMSGBUTTON.OLEMSGBUTTON_OK, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+        }
+
         private static void Execute(object sender, EventArgs e)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
@@ -88,15 +94,13 @@ namespace AxialSqlTools.PivotGrid
                 var resultsControl = GridAccess.GetSQLResultsControl();
                 if (resultsControl == null)
                 {
-                    MessageBox.Show("Open or activate a SQL query window with results, then choose Tools > Export Grid to Pivot Table.",
-                        "Pivot Grid", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ShowInformation("Open or activate a SQL query window with results, then choose Tools > Export Grid to Pivot Table.");
                     return;
                 }
                 var grid = FindSourceGrid(resultsControl);
                 if (grid == null || grid.GridStorage.NumRows() == 0)
                 {
-                    MessageBox.Show("The active query window has no populated result grid. Run a query using Results to Grid, then try again.",
-                        "Pivot Grid", MessageBoxButton.OK, MessageBoxImage.Information);
+                    ShowInformation("The active query window has no populated result grid. Run a query using Results to Grid, then try again.");
                     return;
                 }
                 string caption = GetSourceCaption(resultsControl);
@@ -113,8 +117,7 @@ namespace AxialSqlTools.PivotGrid
             catch (Exception ex)
             {
                 AxialSqlToolsPackage._logger?.Error(ex, "Could not open Pivot Grid");
-                MessageBox.Show("Could not read results from the active query window. Wait for the query to finish and try again. If the problem continues, see the Axial SQL Tools log.",
-                    "Pivot Grid", MessageBoxButton.OK, MessageBoxImage.Information);
+                ShowInformation("Could not read results from the active query window. Wait for the query to finish and try again. If the problem continues, see the Axial SQL Tools log.");
             }
         }
     }

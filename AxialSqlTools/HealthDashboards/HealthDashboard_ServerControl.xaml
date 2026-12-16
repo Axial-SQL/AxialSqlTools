@@ -11,7 +11,7 @@
                 <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <Style x:Key="PanelBox" TargetType="Border">
-                <Setter Property="BorderBrush" Value="{DynamicResource HealthEdge}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeSubtleBorderBrush}"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="CornerRadius" Value="4"/>
                 <Setter Property="Padding" Value="14,12"/>
@@ -24,7 +24,7 @@
                 <Setter Property="TextWrapping" Value="Wrap"/>
             </Style>
             <Style x:Key="Note" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource HealthMuted}"/>
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}"/>
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="TextWrapping" Value="Wrap"/>
                 <Setter Property="VerticalAlignment" Value="Center"/>
@@ -36,34 +36,78 @@
                 <Setter Property="Padding" Value="6,4"/>
                 <Setter Property="Cursor" Value="Hand"/>
             </Style>
-            <Style x:Key="Choice" TargetType="RadioButton">
-                <Setter Property="Foreground" Value="{DynamicResource HealthMuted}"/>
-                <Setter Property="Padding" Value="11,9"/>
-                <Setter Property="Cursor" Value="Hand"/>
+            <!-- Keep status icons, chart swatches and sparklines on their paired surface.
+                 Show interaction states with a frame instead of changing the surface under them. -->
+            <Style x:Key="InlineValue" TargetType="Button" BasedOn="{StaticResource Link}">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}"/>
                 <Setter Property="Template">
                     <Setter.Value>
-                        <ControlTemplate TargetType="RadioButton">
-                            <Border x:Name="Border" BorderBrush="Transparent" Background="Transparent"
-                                    BorderThickness="0,0,0,3" Padding="{TemplateBinding Padding}">
-                                <ContentPresenter VerticalAlignment="Center"/>
-                            </Border>
+                        <ControlTemplate TargetType="Button">
+                            <Grid Background="{DynamicResource AxialThemeBackgroundBrush}">
+                                <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                                <Border x:Name="Frame" BorderThickness="1" IsHitTestVisible="False"/>
+                            </Grid>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="Border" Property="Background" Value="{DynamicResource AxialThemeHeaderBackgroundBrush}"/>
-                                </Trigger>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}"/>
-                                    <Setter Property="FontWeight" Value="SemiBold"/>
-                                    <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AxialThemeAccentBrush}"/>
-                                    <Setter TargetName="Border" Property="Background" Value="{DynamicResource HealthTint}"/>
+                                    <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AxialThemeAccentBrush}"/>
                                 </Trigger>
                                 <Trigger Property="IsKeyboardFocused" Value="True">
-                                    <Setter TargetName="Border" Property="BorderBrush" Value="{DynamicResource AxialThemeForegroundBrush}"/>
+                                    <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AxialThemeForegroundBrush}"/>
+                                </Trigger>
+                                <Trigger Property="IsPressed" Value="True">
+                                    <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AxialThemeForegroundBrush}"/>
+                                    <Setter TargetName="Frame" Property="BorderThickness" Value="2"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
+            </Style>
+            <Style x:Key="MetricChoice" TargetType="RadioButton">
+                <Setter Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}"/>
+                <Setter Property="Padding" Value="11,9"/>
+                <Setter Property="Cursor" Value="Hand"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Grid Background="{TemplateBinding Background}">
+                                <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center"/>
+                                <Border x:Name="Indicator" BorderBrush="{TemplateBinding Foreground}"
+                                        BorderThickness="0,0,0,3" Visibility="Hidden" IsHitTestVisible="False"/>
+                                <Border x:Name="Frame" BorderBrush="{TemplateBinding Foreground}"
+                                        BorderThickness="1" Visibility="Hidden" IsHitTestVisible="False"/>
+                            </Grid>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Frame" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter TargetName="Indicator" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Frame" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="Frame" Property="BorderThickness" Value="2"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="Choice" TargetType="RadioButton" BasedOn="{StaticResource MetricChoice}">
+                <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderBackgroundBrush}"/>
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderTextBrush}"/>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderHoverBrush}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderHoverTextBrush}"/>
+                    </Trigger>
+                    <Trigger Property="IsChecked" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}"/>
+                    </Trigger>
+                </Style.Triggers>
             </Style>
             <Style x:Key="Values" TargetType="DataGrid" BasedOn="{StaticResource AxialThemedDataGridStyle}">
                 <Setter Property="IsReadOnly" Value="True"/>
@@ -75,7 +119,7 @@
                 <Setter Property="RowHeight" Value="32"/>
                 <Setter Property="ColumnHeaderHeight" Value="31"/>
                 <Setter Property="BorderThickness" Value="0"/>
-                <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource HealthEdge}"/>
+                <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource AxialThemeSubtleBorderBrush}"/>
                 <Setter Property="MaxHeight" Value="320"/>
                 <Setter Property="Margin" Value="0,10,0,0"/>
                 <Setter Property="ClipboardCopyMode" Value="IncludeHeader"/>
@@ -104,7 +148,7 @@
                 <TextBlock x:Name="ServerSubtitle" Style="{StaticResource Note}" Margin="0,3,0,0" Text="Open Server Health from Object Explorer."/>
             </StackPanel>
         </DockPanel>
-        <Border Grid.Row="1" BorderBrush="{DynamicResource HealthEdge}" BorderThickness="0,0,0,1">
+        <Border Grid.Row="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1">
             <WrapPanel x:Name="Navigation" Margin="7,0" RadioButton.Checked="Navigate">
                 <RadioButton Style="{StaticResource Choice}" Content="Overview"/>
                 <RadioButton Style="{StaticResource Choice}" Content="Activity"/>
@@ -115,7 +159,9 @@
                 <RadioButton Style="{StaticResource Choice}" Content="Jobs &amp; backups"/>
             </WrapPanel>
         </Border>
-        <Border Grid.Row="2" x:Name="Notice" Padding="16,7" Background="{DynamicResource HealthWarningBackground}" Visibility="Collapsed">
+        <Border Grid.Row="2" x:Name="Notice" Padding="16,7" Visibility="Collapsed"
+                BorderBrush="{DynamicResource AxialThemeStatusWarningBrush}" BorderThickness="4,0,0,0"
+                Background="{DynamicResource AxialThemeBackgroundBrush}">
             <DockPanel>
                 <Button x:Name="DetailsButton" DockPanel.Dock="Right" Content="Details" Style="{StaticResource Link}" Click="ErrorDetails"/>
                 <TextBlock x:Name="NoticeText" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
@@ -125,7 +171,7 @@
                       HorizontalScrollBarVisibility="Disabled" PreviewMouseWheel="ScrollWheel">
             <StackPanel x:Name="Body" Margin="16,15,16,0" Visibility="Collapsed">
                 <StackPanel x:Name="Overview">
-                    <Border x:Name="Alert" Margin="0,0,0,14" BorderThickness="4,0,0,0" Padding="14,12">
+                    <Border x:Name="Alert" Background="{DynamicResource AxialThemeBackgroundBrush}" Margin="0,0,0,14" BorderThickness="4,0,0,0" Padding="14,12">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" x:Name="Inspect" Style="{StaticResource AxialPrimaryButtonStyle}"
                                     Click="InspectClick" Margin="10,0,0,0" Padding="13,7"
@@ -305,10 +351,10 @@
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>
-        <Border Grid.Row="4" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Padding="14,6">
+        <Border Grid.Row="4" Background="{DynamicResource AxialThemeGridHeaderBackgroundBrush}" Padding="14,6">
             <DockPanel>
-                <TextBlock x:Name="PollState" Style="{StaticResource Note}" DockPanel.Dock="Right"/>
-                <TextBlock x:Name="Target" Style="{StaticResource Note}"/>
+                <TextBlock x:Name="PollState" Style="{StaticResource Note}" Foreground="{DynamicResource AxialThemeGridHeaderForegroundBrush}" DockPanel.Dock="Right"/>
+                <TextBlock x:Name="Target" Style="{StaticResource Note}" Foreground="{DynamicResource AxialThemeGridHeaderForegroundBrush}"/>
             </DockPanel>
         </Border>
         <Border x:Name="Preview" Grid.RowSpan="5" Visibility="Collapsed" Background="{DynamicResource AxialThemeBackgroundBrush}" Padding="18" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="PreviewKey">

@@ -3,8 +3,6 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using Level = AxialSqlTools.DistributedAgHealthLevel;
 using Replica = AxialSqlTools.DistributedAgMemberHealth;
 
@@ -13,66 +11,12 @@ namespace AxialSqlTools
     public partial class DistributedAgDashboardControl
     {
         private readonly StringBuilder detailText = new StringBuilder();
-        private bool? manualDark;
-        private bool dark;
-
-        private void ThemeClick(object sender, RoutedEventArgs e)
-        {
-            manualDark = Keyboard.Modifiers == ModifierKeys.Shift ? (bool?)null : !dark;
-            ApplyTheme();
-        }
 
         private void ApplyTheme()
         {
             ToolWindowThemeResources.ApplySharedTheme(this);
-            var background = VsThemeBrushResolver.GetBrushColor(TryFindResource("AxialThemeBackgroundBrush") as Brush, Colors.White);
-            dark = manualDark ?? (VsThemeBrushResolver.GetRelativeLuminance(background) < 0.4);
-            ThemeIcon.Text = dark ? "\uE706" : "\uE708";
-            ColorBrush("AgBackground", 0xFFFFFF, 0x1B2330);
-            ColorBrush("AgText", 0x18293F, 0xE8EFF8);
-            ColorBrush("AgMuted", 0x526887, 0xB3C4D9);
-            ColorBrush("AgPale", 0xF3F7FC, 0x171F2B);
-            ColorBrush("AgBorder", 0xD5E0ED, 0x3D4D62);
-            ColorBrush("AgAccent", 0x0066D4, 0x71B8FF);
-            ColorBrush("AgSelected", 0xE6F2FF, 0x1C3958);
-            ColorBrush("AgGood", 0x007750, 0x68D9AC);
-            ColorBrush("AgWarning", 0x895100, 0xFFCB79);
-            ColorBrush("AgBad", 0xB81B21, 0xFF928E);
-            ColorBrush("AgAlert", 0xFFF5F4, 0x44272F);
-            ColorBrush("AgCaution", 0xFFFAEF, 0x3A3125);
-            if (SystemParameters.HighContrast)
-            {
-                foreach (string key in new[] { "AgText", "AgMuted", "AgGood", "AgWarning", "AgBad", "AgBorder" })
-                    Resources[key] = SystemColors.WindowTextBrush;
-                foreach (string key in new[] { "AgPale", "AgSelected", "AgBackground", "AgAlert", "AgCaution" })
-                    Resources[key] = SystemColors.WindowBrush;
-                Resources["AgAccent"] = SystemColors.HotTrackBrush;
-            }
-            // Keep the shared templates (including ComboBox popup items) on the same palette.
-            foreach (var key in new[] { "Foreground", "InputForeground", "ButtonForeground", "ButtonHoverText", "ButtonPressedText" })
-                Resources["AxialTheme" + key + "Brush"] = Resources["AgText"];
-            foreach (var key in new[] { "Background", "ButtonBackground", "InputBackground" })
-                Resources["AxialTheme" + key + "Brush"] = Resources["AgBackground"];
-            Resources["AxialThemeButtonHoverBrush"] = Resources["AgSelected"];
-            Resources["AxialThemeButtonPressedBrush"] = Resources["AgSelected"];
-            Resources["AxialThemeBorderBrush"] = Resources["AgBorder"];
-            // Shell input templates always use the host colors, even in a manual override.
-            // Remove those local styles to reveal our palette-aware shared templates.
-            if (manualDark.HasValue && !SystemParameters.HighContrast)
-            {
-                Resources.Remove(typeof(TextBox));
-                Resources.Remove(typeof(ComboBox));
-                Resources.Remove(typeof(ComboBoxItem));
-            }
+            // The queue is drawn directly into a DrawingContext, outside WPF brush bindings.
             Chart.InvalidateVisual();
-        }
-
-        private void ColorBrush(string key, int light, int night)
-        {
-            int rgb = dark ? night : light;
-            var brush = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
-            brush.Freeze();
-            Resources[key] = brush;
         }
 
         private void RenderDetails()
@@ -222,16 +166,23 @@ namespace AxialSqlTools
 
         private static string Stamp(DateTime? value) => value?.ToString("yyyy-MM-dd HH:mm:ss") ?? "N/A";
 
+        private static string StatusBrushKey(Level level)
+        {
+            switch (level)
+            {
+                case Level.Critical: return "AxialThemeStatusErrorBrush";
+                case Level.Warning: return "AxialThemeStatusWarningBrush";
+                case Level.Healthy: return "AxialThemeStatusSuccessBrush";
+                default: return "AxialThemeMutedForegroundBrush";
+            }
+        }
+
         private void Alert(Level level, string title, string reason)
         {
-            string color = level == Level.Warning ? "AgWarning" : level == Level.Critical ? "AgBad" :
-                level == Level.Healthy ? "AgGood" : "AgMuted";
-            DetailAlert.SetResourceReference(Border.BackgroundProperty, level == Level.Critical ? "AgAlert" :
-                level == Level.Warning ? "AgCaution" : "AgPale");
-            DetailAlert.SetResourceReference(Border.BorderBrushProperty, level == Level.Critical ? "AgBad" : "AgBorder");
+            string color = StatusBrushKey(level);
+            DetailAlert.SetResourceReference(Border.BorderBrushProperty, color);
             DetailTitle.SetResourceReference(TextBlock.ForegroundProperty, color);
             DetailTitle.Text = title;
-            DetailReason.SetResourceReference(TextBlock.ForegroundProperty, level == Level.Critical ? "AgBad" : "AgMuted");
             DetailReason.Text = reason;
             DetailReason.Visibility = VisibleIf(!string.IsNullOrEmpty(reason));
             detailText.AppendLine(title);
@@ -263,7 +214,9 @@ namespace AxialSqlTools
                 Text = value, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Center, FontSize = 12, Margin = new Thickness(4, 1, 0, 1)
             };
-            if (status != null) text.SetResourceReference(TextBlock.ForegroundProperty, "Ag" + status.Tone);
+            if (status != null)
+                text.SetResourceReference(TextBlock.ForegroundProperty,
+                    status.Tone == "Accent" ? "AxialThemeLinkBrush" : StatusBrushKey(status.Level));
             Grid.SetColumn(text, 1);
             panel.Children.Add(text);
             (extra ? Extra : Sections).Children.Add(panel);

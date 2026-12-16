@@ -60,11 +60,11 @@
                              ToolTip="Search every page. Hidden selections remain checked." />
                     <Path Data="M1,7 A6,6 0 1 0 13,7 A6,6 0 1 0 1,7 M11,11 L16,16"
                           HorizontalAlignment="Left" VerticalAlignment="Center" Width="13" Height="13" Stretch="Uniform"
-                          StrokeThickness="1.3" Stroke="{DynamicResource AxialThemeInputForegroundBrush}"
-                          IsHitTestVisible="False" Opacity="0.75" Margin="8,0,0,0" />
+                          StrokeThickness="1.3" Stroke="{Binding Foreground, ElementName=ValueSearch}"
+                          IsHitTestVisible="False" Margin="8,0,0,0" />
                     <TextBlock x:Name="SearchHint" Text="Search all values" VerticalAlignment="Center"
-                               Foreground="{DynamicResource AxialThemeInputForegroundBrush}"
-                               IsHitTestVisible="False" Opacity="0.75" Margin="29,0,0,0" />
+                               Foreground="{Binding Foreground, ElementName=ValueSearch}"
+                               IsHitTestVisible="False" Margin="29,0,0,0" />
                 </Grid>
                 <DockPanel Grid.Row="1" Margin="0,6,0,6">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
@@ -73,7 +73,7 @@
                         <Button x:Name="ClearVisibleButton" Content="Clear shown" Click="ClearVisibleClicked" Style="{StaticResource Quiet}"
                                 ToolTip="Clear the selections on this page only." />
                     </StackPanel>
-                    <TextBlock Text="Most frequent first" VerticalAlignment="Center" Opacity="0.8"
+                    <TextBlock Text="Most frequent first" VerticalAlignment="Center" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}"
                                ToolTip="Rows in the captured snapshot before any filters. Saved values can have zero rows." />
                 </DockPanel>
                 <Grid Grid.Row="2">
@@ -95,7 +95,7 @@
                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                           Margin="4,3">
                                     <DockPanel>
-                                        <TextBlock Text="{Binding Frequency}" DockPanel.Dock="Right" Opacity="0.8" Margin="6,0,0,0" />
+                                        <TextBlock Text="{Binding Frequency}" DockPanel.Dock="Right" Margin="6,0,0,0" />
                                         <TextBlock Text="{Binding Display}" TextTrimming="CharacterEllipsis" />
                                     </DockPanel>
                                 </CheckBox>
@@ -121,7 +121,7 @@
                 <Label Content="_Value" Target="{Binding ElementName=TextValue}" Padding="0,0,0,5" FontWeight="SemiBold" />
                 <TextBox x:Name="TextValue" MinHeight="28" AutomationProperties.Name="Filter comparison value"
                          VerticalContentAlignment="Center" Padding="5,3" TextChanged="TextValueChanged" />
-                <TextBlock x:Name="TextHint" TextWrapping="Wrap" Margin="0,8,0,0" Opacity="0.85" />
+                <TextBlock x:Name="TextHint" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" />
             </StackPanel>
             <TextBlock x:Name="NullHint" Visibility="Collapsed" TextWrapping="Wrap" />
         </Grid>
@@ -133,7 +133,7 @@
                 <Button x:Name="ApplyButton" Content="Add filter" IsDefault="True" Click="ApplyClicked"
                         Style="{StaticResource AxialPrimaryButtonStyle}" MinWidth="94" Padding="12,5" />
             </StackPanel>
-            <TextBlock Text="Apply the layout to update results." VerticalAlignment="Center" TextWrapping="Wrap" Opacity="0.8" Margin="0,0,8,0" />
+            <TextBlock Text="Apply the layout to update results." VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" Margin="0,0,8,0" />
         </DockPanel>
     </Grid>
 </platform:DialogWindow>

@@ -267,7 +267,7 @@ namespace AxialSqlTools.JobQuickView
             HistoryContextText.Text = JobQuickViewPresentation.MessageDetails(entry);
             HistoryContextText.Visibility = HistoryContextText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
             HistoryContextText.SetResourceReference(TextBlock.ForegroundProperty,
-                entry.RunStatus == 0 ? "QuickManageRedForegroundBrush" : "QuickManageMutedBrush");
+                entry.RunStatus == 0 ? "AxialThemeStatusErrorBrush" : "AxialThemeMutedForegroundBrush");
             HistoryMessageText.Text = EmptyValue(entry.Message, "No output message was recorded for this entry.");
             HistoryMessageText.ScrollToHome();
 

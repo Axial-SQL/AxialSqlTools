@@ -2,7 +2,7 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:AxialSqlTools"
-             Background="{DynamicResource AgBackground}" Foreground="{DynamicResource AgText}"
+             Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
              FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True"
              PreviewKeyDown="DashboardKeyDown" SizeChanged="DashboardResized">
     <UserControl.Resources>
@@ -24,7 +24,7 @@
                       Data="M1,2 H15 V7 H1 Z M1,10 H15 V15 H1 Z M3,4 H5 M3,12 H5"/>
             </DataTemplate>
             <Style x:Key="Muted" TargetType="TextBlock">
-                <Setter Property="Foreground" Value="{DynamicResource AgMuted}" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
@@ -34,90 +34,130 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="FontSize" Value="15" />
             </Style>
-            <Style x:Key="Action" TargetType="Button">
-                <Setter Property="Background" Value="Transparent" />
-                <Setter Property="Foreground" Value="{DynamicResource AgMuted}" />
-                <Setter Property="BorderBrush" Value="Transparent" />
-                <Setter Property="BorderThickness" Value="1" />
-                <Setter Property="Padding" Value="7,5" />
-                <Setter Property="Cursor" Value="Hand" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="Frame" CornerRadius="4" Background="{TemplateBinding Background}"
-                                    Padding="{TemplateBinding Padding}" BorderThickness="{TemplateBinding BorderThickness}"
-                                    BorderBrush="{TemplateBinding BorderBrush}">
-                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource AgSelected}" /></Trigger>
-                                <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AgAccent}" /></Trigger>
-                                <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.55" /></Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
-            </Style>
             <Style x:Key="Page" TargetType="RadioButton">
-                <Setter Property="Foreground" Value="{DynamicResource AgMuted}" />
+                <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderTextBrush}" />
                 <Setter Property="Cursor" Value="Hand" />
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="RadioButton">
                             <Border x:Name="Underline" BorderThickness="0,0,0,3" BorderBrush="Transparent"
-                                    Background="Transparent" Padding="5,11,5,10" Margin="0,0,12,0">
+                                    Background="{TemplateBinding Background}" Padding="8,11,8,10" Margin="0,0,6,0">
                                 <ContentPresenter />
                             </Border>
                             <ControlTemplate.Triggers>
-                                <Trigger Property="IsChecked" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource AgAccent}" />
-                                    <Setter Property="FontWeight" Value="SemiBold" />
-                                    <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource AgAccent}" />
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderHoverBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderHoverTextBrush}" />
+                                    <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource AxialThemeTabHeaderHoverTextBrush}" />
                                 </Trigger>
-                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Underline" Property="Background" Value="{DynamicResource AgPale}" /></Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource AxialThemeTabHeaderSelectedBrush}" />
+                                    <Setter Property="Foreground" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                    <Setter TargetName="Underline" Property="BorderBrush" Value="{DynamicResource AxialThemeTabHeaderSelectedTextBrush}" />
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Underline" Property="BorderThickness" Value="1,1,1,3" />
+                                    <Setter TargetName="Underline" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
+                                </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
             </Style>
+            <Style x:Key="IssueBadge" TargetType="TextBlock">
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Margin" Value="6,0,0,0" />
+                <Setter Property="Padding" Value="3,0" />
+                <Setter Property="Background" Value="{DynamicResource AxialThemeBackgroundBrush}" />
+            </Style>
             <Style x:Key="Count" TargetType="Border">
                 <Setter Property="CornerRadius" Value="3" />
-                <Setter Property="Background" Value="{DynamicResource AgPale}" />
-                <Setter Property="Padding" Value="6,1" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" />
+                <Setter Property="Padding" Value="5,0" />
                 <Setter Property="Margin" Value="7,0,0,0" />
             </Style>
-            <Style x:Key="Signal" TargetType="StackPanel">
-                <Setter Property="VerticalAlignment" Value="Center" />
-                <Setter Property="Orientation" Value="Horizontal" />
-                <Setter Property="TextElement.Foreground" Value="{DynamicResource AgMuted}" />
-                <Style.Triggers>
-                    <DataTrigger Binding="{Binding Tone}" Value="Good"><Setter Property="TextElement.Foreground" Value="{DynamicResource AgGood}" /></DataTrigger>
-                    <DataTrigger Binding="{Binding Tone}" Value="Bad"><Setter Property="TextElement.Foreground" Value="{DynamicResource AgBad}" /></DataTrigger>
-                    <DataTrigger Binding="{Binding Tone}" Value="Warning"><Setter Property="TextElement.Foreground" Value="{DynamicResource AgWarning}" /></DataTrigger>
-                    <DataTrigger Binding="{Binding Tone}" Value="Accent"><Setter Property="TextElement.Foreground" Value="{DynamicResource AgAccent}" /></DataTrigger>
-                </Style.Triggers>
-            </Style>
             <DataTemplate x:Key="SignalTemplate">
-                <StackPanel Style="{StaticResource Signal}" ToolTip="{Binding Text}">
-                    <Border Width="15" Height="15" CornerRadius="8" Margin="0,0,6,0"
-                            Background="{Binding Path=(TextElement.Foreground), RelativeSource={RelativeSource AncestorType=StackPanel}}">
-                        <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" HorizontalAlignment="Center"
-                                   FontSize="10" Foreground="{DynamicResource AgBackground}" />
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{Binding Text}">
+                    <Border Width="15" Height="15" CornerRadius="8" Margin="0,0,6,0" BorderThickness="1"
+                            BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ContentControl}}">
+                        <TextBlock Style="{StaticResource Icon}" Text="{Binding Glyph}" HorizontalAlignment="Center" FontSize="10" />
                     </Border>
                     <TextBlock Text="{Binding Text}" VerticalAlignment="Center" />
                 </StackPanel>
             </DataTemplate>
+            <Style x:Key="Signal" TargetType="ContentControl">
+                <Setter Property="ContentTemplate" Value="{StaticResource SignalTemplate}" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding Content.Tone, RelativeSource={RelativeSource Self}}" Value="Good">
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusSuccessBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Content.Tone, RelativeSource={RelativeSource Self}}" Value="Bad">
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusErrorBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Content.Tone, RelativeSource={RelativeSource Self}}" Value="Warning">
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeStatusWarningBrush}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Content.Tone, RelativeSource={RelativeSource Self}}" Value="Accent">
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeLinkBrush}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <!-- On highlighted surfaces the status glyph and text use the host's paired foreground. -->
+            <Style x:Key="GridSignal" TargetType="ContentControl" BasedOn="{StaticResource Signal}">
+                <Setter Property="Focusable" Value="False" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}" />
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=DataGridRow}}" Value="True">
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="SummaryButton" TargetType="Button" BasedOn="{StaticResource Signal}">
+                <Setter Property="Cursor" Value="Hand" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderBrush" Value="Transparent" />
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="Button">
+                            <Border CornerRadius="4" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}"
+                                    BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}">
+                                <ContentPresenter />
+                            </Border>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource AxialThemeButtonHoverBrush}" />
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeButtonHoverTextBrush}" />
+                    </Trigger>
+                    <Trigger Property="IsPressed" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource AxialThemeButtonPressedBrush}" />
+                        <Setter Property="Foreground" Value="{DynamicResource AxialThemeButtonPressedTextBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeButtonPressedTextBrush}" />
+                    </Trigger>
+                    <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource Self}}" />
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="CellText" TargetType="TextBlock">
                 <Setter Property="TextTrimming" Value="CharacterEllipsis" />
                 <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
-            <Style x:Key="Header" TargetType="DataGridColumnHeader">
+            <Style x:Key="Header" TargetType="DataGridColumnHeader" BasedOn="{StaticResource AxialThemedDataGridColumnHeaderStyle}">
                 <Setter Property="Padding" Value="10,7" />
                 <Setter Property="Height" Value="35" />
-                <Setter Property="Background" Value="{DynamicResource AgPale}" />
-                <Setter Property="Foreground" Value="{DynamicResource AgMuted}" />
-                <Setter Property="BorderBrush" Value="{DynamicResource AgBorder}" />
+                <Setter Property="Background" Value="{DynamicResource AxialThemeGridHeaderBackgroundBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeGridHeaderForegroundBrush}" />
                 <Setter Property="BorderThickness" Value="0,0,0,1" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
@@ -126,29 +166,22 @@
             <Style x:Key="NumberHeader" TargetType="DataGridColumnHeader" BasedOn="{StaticResource Header}">
                 <Setter Property="HorizontalContentAlignment" Value="Right" />
             </Style>
-            <Style x:Key="GridCell" TargetType="DataGridCell">
+            <Style x:Key="GridCell" TargetType="DataGridCell" BasedOn="{StaticResource AxialThemedDataGridCellStyle}">
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="DataGridCell">
-                            <Border Background="Transparent" Padding="9,0" ClipToBounds="True">
+                            <Border x:Name="Cell" Background="{TemplateBinding Background}" BorderThickness="1"
+                                    Padding="8,0" ClipToBounds="True">
                                 <ContentPresenter VerticalAlignment="Center" />
                             </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                    <Setter TargetName="Cell" Property="BorderBrush" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}" />
+                                </Trigger>
+                            </ControlTemplate.Triggers>
                         </ControlTemplate>
                     </Setter.Value>
                 </Setter>
-                <Setter Property="Foreground" Value="{DynamicResource AgText}" />
-            </Style>
-            <Style x:Key="GridRow" TargetType="DataGridRow">
-                <Setter Property="Background" Value="{DynamicResource AgBackground}" />
-                <Setter Property="BorderThickness" Value="3,0,0,0" />
-                <Setter Property="BorderBrush" Value="Transparent" />
-                <Style.Triggers>
-                    <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource AgPale}" /></Trigger>
-                    <Trigger Property="IsSelected" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource AgSelected}" />
-                        <Setter Property="BorderBrush" Value="{DynamicResource AgAccent}" />
-                    </Trigger>
-                </Style.Triggers>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
@@ -169,8 +202,7 @@
                     <ComboBoxItem Tag="0">Off</ComboBoxItem><ComboBoxItem Tag="15">15 s</ComboBoxItem>
                     <ComboBoxItem Tag="30">30 s</ComboBoxItem><ComboBoxItem Tag="60">60 s</ComboBoxItem>
                 </ComboBox>
-                <Button x:Name="RefreshButton" Style="{StaticResource Action}" BorderBrush="{DynamicResource AgAccent}"
-                        Foreground="{DynamicResource AgAccent}" Padding="11,6" Margin="0,0,8,0" Click="RefreshClick"
+                <Button x:Name="RefreshButton" Padding="11,6" Click="RefreshClick"
                         IsEnabled="False" ToolTip="Refresh now (F5)" AutomationProperties.Name="Refresh">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" Margin="0,0,8,0" />
@@ -178,45 +210,41 @@
                         <TextBlock Text="F5" FontSize="11" Margin="9,0,0,0" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <Button Style="{StaticResource Action}" Click="ThemeClick" ToolTip="Switch light or dark theme. Shift-click to follow SSMS." AutomationProperties.Name="Switch theme">
-                    <TextBlock x:Name="ThemeIcon" Style="{StaticResource Icon}" Text="&#xE708;" />
-                </Button>
             </StackPanel>
             <Viewbox Width="37" Height="37" Margin="0,0,13,0">
                 <Canvas Width="40" Height="40">
                     <Path Data="M2 7 C2 0 30 0 30 7 C30 14 2 14 2 7 V30 C2 37 30 37 30 30 V7 M2 15 C2 22 30 22 30 15 M2 23 C2 30 30 30 30 23"
-                          Stroke="{DynamicResource AgAccent}" StrokeThickness="2"/>
-                    <Ellipse Width="22" Height="22" Canvas.Left="17" Canvas.Top="17" Stroke="{DynamicResource AgBackground}" Fill="{DynamicResource AgAccent}" />
-                    <Path Data="M20 28 H25 L27 23 L30 33 L32 28 H36" Stroke="{DynamicResource AgBackground}" StrokeThickness="1.7" />
+                          Stroke="{DynamicResource AxialThemeLinkBrush}" StrokeThickness="2"/>
+                    <Ellipse Width="22" Height="22" Canvas.Left="17" Canvas.Top="17" Stroke="{DynamicResource AxialThemeBackgroundBrush}" Fill="{DynamicResource AxialThemeLinkBrush}" />
+                    <Path Data="M20 28 H25 L27 23 L30 33 L32 28 H36" Stroke="{DynamicResource AxialThemeBackgroundBrush}" StrokeThickness="1.7" />
                 </Canvas>
             </Viewbox>
             <StackPanel>
                 <Grid HorizontalAlignment="Left">
                     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                    <Border x:Name="KindBadge" Grid.Column="1" VerticalAlignment="Center" Background="{DynamicResource AgSelected}"
+                    <Border x:Name="KindBadge" Grid.Column="1" VerticalAlignment="Center" BorderBrush="{DynamicResource AxialThemeLinkBrush}" BorderThickness="1"
                             CornerRadius="4" Padding="7,3" Margin="10,0,0,0" Visibility="Collapsed">
-                        <TextBlock x:Name="Kind" Foreground="{DynamicResource AgAccent}" FontSize="12" FontWeight="SemiBold" />
+                        <TextBlock x:Name="Kind" Foreground="{DynamicResource AxialThemeLinkBrush}" FontSize="12" FontWeight="SemiBold" />
                     </Border>
                     <ComboBox x:Name="GroupPicker" FontSize="20" FontWeight="SemiBold" MinWidth="120" MaxWidth="380"
                               Height="36" SelectionChanged="GroupChanged" AutomationProperties.Name="Availability group"
-                              ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}"
-                              BorderBrush="Transparent" Background="Transparent" Foreground="{DynamicResource AgText}" />
+                              ToolTip="{Binding SelectedItem, RelativeSource={RelativeSource Self}}" />
                 </Grid>
                 <TextBlock x:Name="ConnectionLabel" Style="{StaticResource Muted}" Margin="6,1,0,0" />
             </StackPanel>
         </DockPanel>
         <ProgressBar x:Name="BusyIndicator" IsIndeterminate="True" Height="2" VerticalAlignment="Bottom" Visibility="Collapsed" />
-        <Border x:Name="Notice" Grid.Row="1" Background="{DynamicResource AgAlert}" Padding="16,7" Visibility="Collapsed">
+        <Border x:Name="Notice" Grid.Row="1" BorderBrush="{DynamicResource AxialThemeStatusErrorBrush}" BorderThickness="0,1" Padding="16,7" Visibility="Collapsed">
             <DockPanel>
-                <Button Content="Retry" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="RefreshClick" Foreground="{DynamicResource AgAccent}"/>
-                <TextBlock x:Name="ErrorLabel" VerticalAlignment="Center" Foreground="{DynamicResource AgBad}" TextWrapping="Wrap" />
+                <Button Content="Retry" DockPanel.Dock="Right" Click="RefreshClick"/>
+                <TextBlock x:Name="ErrorLabel" VerticalAlignment="Center" Foreground="{DynamicResource AxialThemeStatusErrorBrush}" TextWrapping="Wrap" />
             </DockPanel>
         </Border>
-        <Border x:Name="Map" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource AgPale}"
-                BorderBrush="{DynamicResource AgBorder}" BorderThickness="0,1" Padding="20,12">
+        <Border x:Name="Map" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource AxialThemeBackgroundBrush}"
+                BorderBrush="{DynamicResource AxialThemeBorderBrush}" BorderThickness="0,1" Padding="20,12">
             <local:DistributedAgTopology x:Name="Topology" HorizontalContentAlignment="Stretch" />
         </Border>
-        <Border Grid.Row="3" BorderBrush="{DynamicResource AgBorder}" BorderThickness="0,0,0,1" Padding="12,0">
+        <Border Grid.Row="3" BorderBrush="{DynamicResource AxialThemeBorderBrush}" BorderThickness="0,0,0,1" Padding="12,0">
             <DockPanel>
                 <TextBlock x:Name="UpdatedLabel" DockPanel.Dock="Right" Style="{StaticResource Muted}" Margin="6,0,5,0" Text="Not refreshed" />
                 <StackPanel Orientation="Horizontal">
@@ -230,14 +258,14 @@
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="&#xE81E;" Style="{StaticResource Icon}" Margin="0,0,7,0"/>
                             <TextBlock Text="Database replicas"/><Border Style="{StaticResource Count}"><TextBlock x:Name="DatabaseCount" FontSize="12"/></Border>
-                            <TextBlock x:Name="DatabaseAlert" Visibility="Collapsed" FontWeight="SemiBold" Margin="6,0,0,0" />
+                            <TextBlock x:Name="DatabaseAlert" Visibility="Collapsed" Style="{StaticResource IssueBadge}" />
                         </StackPanel>
                     </RadioButton>
                     <RadioButton x:Name="MemberTab" Style="{StaticResource Page}" Checked="TabChanged" AutomationProperties.Name="Replicas">
                         <StackPanel Orientation="Horizontal">
                             <ContentControl ContentTemplate="{StaticResource ServerIcon}" Focusable="False" Margin="0,0,7,0" />
                             <TextBlock Text="Replicas"/><Border Style="{StaticResource Count}"><TextBlock x:Name="MemberCount" FontSize="12"/></Border>
-                            <TextBlock x:Name="MemberAlert" Visibility="Collapsed" FontWeight="SemiBold" Margin="6,0,0,0" />
+                            <TextBlock x:Name="MemberAlert" Visibility="Collapsed" Style="{StaticResource IssueBadge}" />
                         </StackPanel>
                     </RadioButton>
                 </StackPanel>
@@ -248,36 +276,35 @@
             <Grid Margin="16,0,16,12">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <WrapPanel VerticalAlignment="Center" Margin="0,7,0,7" x:Name="Toolbar">
-                    <Button Style="{StaticResource Action}" Padding="2,5" Margin="0,2,8,2" x:Name="HealthyButton"
-                            Tag="2" Click="SummaryClick" ContentTemplate="{StaticResource SignalTemplate}" />
-                    <Button Style="{StaticResource Action}" Padding="2,5" Margin="0,2,8,2" x:Name="IssueButton"
-                            Tag="1" Click="SummaryClick" ContentTemplate="{StaticResource SignalTemplate}" />
-                    <Button Style="{StaticResource Action}" Padding="2,5" Margin="0,2,8,2" x:Name="UnknownButton"
-                            Tag="3" Click="SummaryClick" ContentTemplate="{StaticResource SignalTemplate}" />
+                    <Button Style="{StaticResource SummaryButton}" Padding="2,5" Margin="0,2,8,2" x:Name="HealthyButton"
+                            Tag="2" Click="SummaryClick" />
+                    <Button Style="{StaticResource SummaryButton}" Padding="2,5" Margin="0,2,8,2" x:Name="IssueButton"
+                            Tag="1" Click="SummaryClick" />
+                    <Button Style="{StaticResource SummaryButton}" Padding="2,5" Margin="0,2,8,2" x:Name="UnknownButton"
+                            Tag="3" Click="SummaryClick" />
                     <Grid Width="161" Height="32" Margin="0,2,7,2">
                         <TextBox x:Name="Search" TextChanged="FilterChanged" Padding="26,1,5,1" VerticalContentAlignment="Center"
-                                 Background="{DynamicResource AgBackground}" Foreground="{DynamicResource AgText}"
-                                 BorderBrush="{DynamicResource AgBorder}" AutomationProperties.Name="Find database or replica" />
+                                 AutomationProperties.Name="Find database or replica" />
                         <TextBlock Style="{StaticResource Icon}" HorizontalAlignment="Left" Text="&#xE721;" Margin="7,0,0,0" FontSize="13"
-                                   Foreground="{DynamicResource AgMuted}" IsHitTestVisible="False" />
-                        <TextBlock x:Name="SearchHint" Style="{StaticResource Muted}" Margin="28,0,0,0" Text="Find database" IsHitTestVisible="False" />
+                                   Foreground="{Binding Foreground, ElementName=Search}" IsHitTestVisible="False" />
+                        <TextBlock x:Name="SearchHint" Style="{StaticResource Muted}" Margin="28,0,0,0" Text="Find database" Foreground="{Binding Foreground, ElementName=Search}" IsHitTestVisible="False" />
                     </Grid>
                     <ComboBox x:Name="Filter" SelectedIndex="0" SelectionChanged="FilterChanged" Width="124" Height="32"
-                              BorderBrush="{DynamicResource AgBorder}" Margin="0,2,6,2" AutomationProperties.Name="Filter by status">
+                              Margin="0,2,6,2" AutomationProperties.Name="Filter by status">
                         <ComboBoxItem>All states</ComboBoxItem><ComboBoxItem>Issues</ComboBoxItem>
                         <ComboBoxItem x:Name="HealthyOption">Healthy locally</ComboBoxItem><ComboBoxItem>Not visible</ComboBoxItem>
                     </ComboBox>
-                    <Button x:Name="OpenDetails" Click="OpenClick" Visibility="Collapsed" Style="{StaticResource Action}" Content="Details" Foreground="{DynamicResource AgAccent}" />
+                    <Button x:Name="OpenDetails" Click="OpenClick" Visibility="Collapsed" Content="Details" />
                 </WrapPanel>
-                <Border Grid.Row="1" CornerRadius="5" BorderBrush="{DynamicResource AgBorder}" BorderThickness="1">
+                <Border Grid.Row="1" CornerRadius="5" BorderBrush="{DynamicResource AxialThemeBorderBrush}" BorderThickness="1">
                     <Grid>
                         <DataGrid x:Name="Rows" HeadersVisibility="Column" AutoGenerateColumns="False" IsReadOnly="True"
                                   SelectionMode="Single" SelectionUnit="FullRow" CanUserResizeRows="False" CanUserReorderColumns="False"
-                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource AgBorder}"
-                                  Background="{DynamicResource AgBackground}" BorderThickness="0" RowHeight="41"
+                                  GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource AxialThemeBorderBrush}"
+                                  Background="{DynamicResource AxialThemeBackgroundBrush}" BorderThickness="0" RowHeight="41"
                                   EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling"
                                   ColumnHeaderStyle="{StaticResource Header}" CellStyle="{StaticResource GridCell}"
-                                  RowStyle="{StaticResource GridRow}" SelectionChanged="RowSelected" MouseDoubleClick="ShowRowDetails"
+                                  RowStyle="{StaticResource AxialThemedDataGridRowStyle}" SelectionChanged="RowSelected" MouseDoubleClick="ShowRowDetails"
                                   AutomationProperties.Name="Availability group health">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn x:Name="NameColumn" Header="Database" Width="1.15*" MinWidth="122"
@@ -285,7 +312,7 @@
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <DockPanel>
-                                                <ContentControl x:Name="RowIcon" ContentTemplate="{StaticResource DatabaseIcon}" Foreground="{DynamicResource AgMuted}" Focusable="False" Margin="0,0,7,0" />
+                                                <ContentControl x:Name="RowIcon" ContentTemplate="{StaticResource DatabaseIcon}" Focusable="False" Margin="0,0,7,0" />
                                                 <TextBlock Style="{StaticResource CellText}" Text="{Binding Name}" FontWeight="SemiBold" />
                                             </DockPanel>
                                             <DataTemplate.Triggers>
@@ -298,7 +325,7 @@
                                 </DataGridTemplateColumn>
                                 <DataGridTemplateColumn x:Name="FirstColumn" Width="1.14*" MinWidth="147" SortMemberPath="First.Rank" ClipboardContentBinding="{Binding First.Text}">
                                     <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate><ContentControl Content="{Binding First}" ContentTemplate="{StaticResource SignalTemplate}" Focusable="False" /></DataTemplate>
+                                        <DataTemplate><ContentControl Content="{Binding First}" Style="{StaticResource GridSignal}" /></DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
                                 <DataGridTextColumn x:Name="ReplicaColumn" Header="Replica" Binding="{Binding Instance}" Width="1.1*" MinWidth="110"
@@ -311,7 +338,7 @@
                                                     ElementStyle="{StaticResource CellText}" Visibility="Collapsed" />
                                 <DataGridTemplateColumn x:Name="StatusColumn" Width="1.16*" MinWidth="151" SortMemberPath="State.Rank" ClipboardContentBinding="{Binding State.Text}">
                                     <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate><ContentControl Content="{Binding State}" ContentTemplate="{StaticResource SignalTemplate}" Focusable="False" /></DataTemplate>
+                                        <DataTemplate><ContentControl Content="{Binding State}" Style="{StaticResource GridSignal}" /></DataTemplate>
                                     </DataGridTemplateColumn.CellTemplate>
                                 </DataGridTemplateColumn>
                                 <DataGridTemplateColumn x:Name="LagColumn" Header="Lag" HeaderStyle="{StaticResource NumberHeader}"
@@ -327,10 +354,12 @@
                                     <DataGridTemplateColumn.CellTemplate>
                                         <DataTemplate>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" ToolTip="{Binding QueueTip}">
-                                                <TextBlock x:Name="QueueKind" Text="{Binding QueueType}" Style="{StaticResource Muted}" Visibility="Collapsed" />
+                                                <TextBlock x:Name="QueueKind" Text="{Binding QueueType}" FontSize="12" VerticalAlignment="Center" Visibility="Collapsed" />
                                                 <Grid x:Name="QueueBar" Width="52" VerticalAlignment="Center">
-                                                    <Border Background="{DynamicResource AgBorder}" CornerRadius="2" Height="5" />
-                                                    <Border Background="{DynamicResource AgAccent}" Height="5" HorizontalAlignment="Left" CornerRadius="2" Width="{Binding BarWidth}" />
+                                                    <Border BorderBrush="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"
+                                                            BorderThickness="1" CornerRadius="2" Height="6" />
+                                                    <Border Background="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridCell}}"
+                                                            Height="6" HorizontalAlignment="Left" CornerRadius="2" Width="{Binding BarWidth}" />
                                                 </Grid>
                                                 <TextBlock Text="{Binding QueueText}" TextAlignment="Right" Width="71" Style="{StaticResource CellText}" />
                                             </StackPanel>
@@ -350,31 +379,31 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <StackPanel x:Name="Empty" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="15">
-                            <TextBlock x:Name="EmptyText" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource AgMuted}"
+                            <TextBlock x:Name="EmptyText" TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}"
                                        Text="Select an availability group to view its health." />
-                            <Button x:Name="ClearButton" Click="ClearClick" Style="{StaticResource Action}" Content="Clear filters" Visibility="Collapsed" Foreground="{DynamicResource AgAccent}" />
+                            <Button x:Name="ClearButton" Click="ClearClick" Content="Clear filters" Visibility="Collapsed" />
                         </StackPanel>
                     </Grid>
                 </Border>
                 <DockPanel Grid.Row="2" Margin="0,9,0,0">
-                    <Button x:Name="ScopeButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="ClearClick" Visibility="Collapsed"
-                            Foreground="{DynamicResource AgAccent}" ToolTip="Clear replica filter" MaxWidth="195" />
+                    <Button x:Name="ScopeButton" DockPanel.Dock="Right" Click="ClearClick" Visibility="Collapsed"
+                            ToolTip="Clear replica filter" MaxWidth="195" />
                     <ComboBox x:Name="TargetPicker" DockPanel.Dock="Right" Width="165" Height="28" DisplayMemberPath="Name" Margin="8,0,0,0"
                               Visibility="Collapsed" SelectionChanged="TargetChanged" AutomationProperties.Name="Secondary replica" ToolTip="Choose the secondary for status, lag and send queue" />
                     <TextBlock x:Name="Legend" TextWrapping="Wrap" Style="{StaticResource Muted}" />
                 </DockPanel>
             </Grid>
-            <Border Grid.Column="1" x:Name="Inspector" Width="350" BorderBrush="{DynamicResource AgBorder}" BorderThickness="1,0,0,0"
-                    Background="{DynamicResource AgBackground}" Visibility="Collapsed">
+            <Border Grid.Column="1" x:Name="Inspector" Width="350" BorderBrush="{DynamicResource AxialThemeBorderBrush}" BorderThickness="1,0,0,0"
+                    Background="{DynamicResource AxialThemeBackgroundBrush}" Visibility="Collapsed">
                 <DockPanel>
                     <DockPanel DockPanel.Dock="Top" Margin="15,9,10,9">
-                        <Button DockPanel.Dock="Right" Click="CloseClick" Style="{StaticResource Action}" ToolTip="Close details (Esc)" AutomationProperties.Name="Close details">
+                        <Button DockPanel.Dock="Right" Click="CloseClick" MinWidth="0" Padding="7,5" ToolTip="Close details (Esc)" AutomationProperties.Name="Close details">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE711;" FontSize="13"/>
                         </Button>
-                        <Button DockPanel.Dock="Right" Click="CopyClick" Style="{StaticResource Action}" ToolTip="Copy details" AutomationProperties.Name="Copy details">
+                        <Button DockPanel.Dock="Right" Click="CopyClick" MinWidth="0" Padding="7,5" Margin="0,0,4,0" ToolTip="Copy details" AutomationProperties.Name="Copy details">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE8C8;"/>
                         </Button>
-                        <ContentControl x:Name="DetailIcon" Foreground="{DynamicResource AgAccent}" Focusable="False" VerticalAlignment="Center" Margin="0,0,8,0" />
+                        <ContentControl x:Name="DetailIcon" Foreground="{DynamicResource AxialThemeLinkBrush}" Focusable="False" VerticalAlignment="Center" Margin="0,0,8,0" />
                         <TextBlock x:Name="DetailName" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                     </DockPanel>
                     <ScrollViewer x:Name="DetailScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="15,0,15,12">
@@ -387,7 +416,7 @@
                             </Border>
                             <StackPanel x:Name="Sections" />
                             <StackPanel x:Name="Trend" Margin="0,10,0,0">
-                                <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AgBorder}" Padding="0,9,0,5">
+                                <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AxialThemeBorderBrush}" Padding="0,9,0,5">
                                     <DockPanel>
                                         <TextBlock DockPanel.Dock="Right" Style="{StaticResource Muted}" Text="Last 15 min" ToolTip="Samples in local time, current dashboard session only" />
                                         <TextBlock x:Name="TrendTitle" FontWeight="SemiBold" />
@@ -395,17 +424,17 @@
                                 </Border>
                                 <local:DistributedAgQueueChart x:Name="Chart" Height="102" />
                             </StackPanel>
-                            <Expander x:Name="Advanced" Header="Additional metrics" Foreground="{DynamicResource AgText}" Margin="0,10,0,0">
+                            <Expander x:Name="Advanced" Header="Additional metrics" Foreground="{DynamicResource AxialThemeForegroundBrush}" Margin="0,10,0,0">
                                 <StackPanel x:Name="Extra" />
                             </Expander>
-                            <Button x:Name="InspectMember" Click="InspectClick" Style="{StaticResource Action}" Content="View database replicas"
-                                    Foreground="{DynamicResource AgAccent}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                            <Button x:Name="InspectMember" Click="InspectClick" Content="View database replicas"
+                                    HorizontalAlignment="Left" Margin="0,10,0,0" />
                         </StackPanel>
                     </ScrollViewer>
                 </DockPanel>
             </Border>
         </Grid>
-        <Border Grid.Row="5" Padding="17,7" BorderThickness="0,1,0,0" Background="{DynamicResource AgPale}" BorderBrush="{DynamicResource AgBorder}">
+        <Border Grid.Row="5" Padding="17,7" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource AxialThemeBorderBrush}">
             <DockPanel>
                 <TextBlock x:Name="Feedback" Style="{StaticResource Muted}" DockPanel.Dock="Right" />
                 <TextBlock x:Name="Footer" Style="{StaticResource Muted}" Text="Read-only   |   Current connection only" />

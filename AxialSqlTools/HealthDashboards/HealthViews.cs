@@ -6,7 +6,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
-using System.Windows.Media;
 using System.Threading.Tasks;
 using static AxialSqlTools.HealthData;
 
@@ -19,7 +18,7 @@ namespace AxialSqlTools
         private static readonly string[] Units = { "%", "/s", "", "", " s/s" };
         private readonly HealthChart[] sparks = new HealthChart[5];
         private readonly TextBlock[] figures = new TextBlock[5];
-        private readonly Button[] keys = new Button[4];
+        private readonly Button[] keys = new Button[HealthHistory.Groups.Length];
         private readonly Button[] checkButtons = new Button[6];
         private readonly TextBlock[] checkValues = new TextBlock[6];
         private readonly TextBlock[] checkIcons = new TextBlock[6];
@@ -28,7 +27,7 @@ namespace AxialSqlTools
         {
             for (int i = 0; i < TileNames.Length; i++)
             {
-                var tile = new RadioButton { Style = (Style)FindResource("Choice"), Padding = new Thickness(11, 9, 11, 10) };
+                var tile = new RadioButton { Style = (Style)FindResource("MetricChoice"), Padding = new Thickness(11, 9, 11, 10) };
                 var contents = new StackPanel();
                 contents.Children.Add(new TextBlock { Text = TileNames[i], TextWrapping = TextWrapping.Wrap });
                 var row = new DockPanel { Margin = new Thickness(0, 5, 0, 0) };
@@ -44,23 +43,21 @@ namespace AxialSqlTools
             for (int i = 0; i < keys.Length; i++)
             {
                 int group = i;
-                keys[i] = new Button { Style = (Style)FindResource("Link"), FontSize = 12, Padding = new Thickness(4, 3, 4, 3) };
+                keys[i] = new Button { Style = (Style)FindResource("InlineValue"), FontSize = 12, Padding = new Thickness(4, 3, 4, 3) };
                 keys[i].Click += (sender, e) => { Chart.ToggleSeries(group); ShowLegend(); };
                 Legend.Children.Add(keys[i]);
             }
+            ShowLegend();
             string[] names = { "Log / data space", "Databases", "Memory", "Always On", "Agent jobs", "Backups" };
             Page[] pages = { Page.Storage, Page.Instance, Page.Instance, Page.Availability, Page.Operations, Page.Operations };
             for (int i = 0; i < names.Length; i++)
             {
                 Page destination = pages[i];
-                var button = new Button { Style = (Style)FindResource("Link"), Padding = new Thickness(0), MinHeight = 40 };
+                var button = new Button { Style = (Style)FindResource("InlineValue"), Padding = new Thickness(0), MinHeight = 40 };
                 var row = new DockPanel();
-                // Stretch the content, since the shared SSMS button template centers its presenter.
-                row.SetBinding(WidthProperty, new Binding("ActualWidth") { Source = button });
                 checkIcons[i] = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontSize = 15, Margin = new Thickness(10, 0, 7, 0) };
                 row.Children.Add(checkIcons[i]);
                 var label = new TextBlock { Text = names[i], VerticalAlignment = VerticalAlignment.Center };
-                label.SetResourceReference(ForegroundProperty, "AxialThemeForegroundBrush");
                 row.Children.Add(label);
                 var arrow = new TextBlock { Text = "›", FontSize = 17, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(7, 0, 10, 0) };
                 DockPanel.SetDock(arrow, Dock.Right);
@@ -170,12 +167,17 @@ namespace AxialSqlTools
         {
             for (int i = 0; i < keys.Length; i++)
             {
-                var swatch = new TextBlock();
-                swatch.Inlines.Add(new System.Windows.Documents.Run("■ ") { Foreground = HealthChart.SeriesBrush(this, i) });
-                swatch.Inlines.Add(HealthHistory.Groups[i]);
-                swatch.SetResourceReference(ForegroundProperty, "HealthMuted");
-                if (!Chart.IsVisibleSeries(i)) swatch.TextDecorations = TextDecorations.Strikethrough;
-                keys[i].Content = swatch;
+                var label = new TextBlock { Text = HealthHistory.Groups[i] };
+                if (!Chart.IsVisibleSeries(i)) label.TextDecorations = TextDecorations.Strikethrough;
+                var item = new StackPanel { Orientation = Orientation.Horizontal };
+                item.Children.Add(new System.Windows.Shapes.Rectangle
+                {
+                    Width = 12, Height = 12, Margin = new Thickness(0, 0, 5, 0), Fill = Chart.SeriesBrush(i)
+                });
+                item.Children.Add(label);
+                keys[i].Content = item;
+                System.Windows.Automation.AutomationProperties.SetName(keys[i],
+                    (Chart.IsVisibleSeries(i) ? "Hide " : "Show ") + HealthHistory.Groups[i]);
             }
         }
 
@@ -206,8 +208,7 @@ namespace AxialSqlTools
             ChartStats.Visibility = Visible(!waits);
             Drill.Content = waits && page == Page.Overview ? "Top waits  →" :
                 (selected >= 3 && s.Blocked > 0 ? "Inspect blocking  →" : "Top CPU requests  →");
-            if (waits) ShowLegend();
-            else
+            if (!waits)
             {
                 ChartStats.Text = double.IsNaN(window.Average(selected)) ? "Waiting for a sample" :
                     $"Average {window.Average(selected):N1}    Peak {window.Peak(selected):N0}";
@@ -228,10 +229,10 @@ namespace AxialSqlTools
             void Check(int index, string value, bool? warning, HealthReading source)
             {
                 if (warning == true) warnings++;
-                string brush = warning == true ? "HealthAmber" : warning == false ? "AxialThemeStatusSuccessBrush" : "HealthMuted";
+                string brush = warning == true ? "AxialThemeStatusWarningBrush" : warning == false ? "AxialThemeStatusSuccessBrush" : "AxialThemeMutedForegroundBrush";
                 checkIcons[index].Text = warning == true ? "⚠" : warning == false ? "✓" : "•";
                 checkIcons[index].SetResourceReference(ForegroundProperty, brush);
-                checkValues[index].SetResourceReference(ForegroundProperty, warning == true ? brush : "HealthMuted");
+                checkValues[index].SetResourceReference(ForegroundProperty, warning == true ? brush : "AxialThemeMutedForegroundBrush");
                 checkValues[index].Text = value;
                 checkButtons[index].ToolTip = value + Environment.NewLine + Stamp(source);
             }
@@ -256,8 +257,9 @@ namespace AxialSqlTools
 
             Alert.Visibility = Visibility.Visible;
             bool critical = s.Blocked > 0 || offline || s.AgIssue;
-            Alert.SetResourceReference(Border.BackgroundProperty, critical ? "HealthAlertBackground" : "HealthWarningBackground");
-            Alert.SetResourceReference(Border.BorderBrushProperty, critical ? "AxialThemeStatusErrorBrush" : "HealthAmber");
+            string severity = critical ? "AxialThemeStatusErrorBrush" : "AxialThemeStatusWarningBrush";
+            Alert.SetResourceReference(Border.BorderBrushProperty, severity);
+            AlertTitle.SetResourceReference(ForegroundProperty, severity);
 
             void Issue(string heading, string summary, Page destination, string link)
             {

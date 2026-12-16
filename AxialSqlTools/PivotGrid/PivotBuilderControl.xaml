@@ -30,6 +30,12 @@
                 <Setter Property="FontSize" Value="15" />
                 <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}" />
             </Style>
+            <Style x:Key="RemoveAxisField" TargetType="Button" BasedOn="{StaticResource Remove}">
+                <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+            </Style>
+            <Style x:Key="ClearFieldSearch" TargetType="Button" BasedOn="{StaticResource Remove}">
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeInputForegroundBrush}" />
+            </Style>
             <Style x:Key="Heading" TargetType="TextBlock">
                 <Setter Property="FontWeight" Value="SemiBold" />
                 <Setter Property="VerticalAlignment" Value="Center" />
@@ -48,7 +54,7 @@
                 <Setter Property="HorizontalAlignment" Value="Center" />
                 <Setter Property="VerticalAlignment" Value="Center" />
                 <Setter Property="IsHitTestVisible" Value="False" />
-                <Setter Property="Opacity" Value="0.75" />
+                <Setter Property="Foreground" Value="{DynamicResource AxialThemeMutedForegroundBrush}" />
             </Style>
             <Style x:Key="FieldItem" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -71,13 +77,12 @@
             </Style>
             <DataTemplate x:Key="AxisField">
                 <DockPanel MinHeight="22">
-                    <Button DockPanel.Dock="Right" Click="AxisItemRemoveClicked" Style="{StaticResource Remove}"
+                    <Button DockPanel.Dock="Right" Click="AxisItemRemoveClicked" Style="{StaticResource RemoveAxisField}"
                             Tag="{Binding}" ToolTip="Remove grouping field (Delete)"
-                            AutomationProperties.Name="{Binding Label, StringFormat='Remove {0}'}"
-                            Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" />
+                            AutomationProperties.Name="{Binding Label, StringFormat='Remove {0}'}" />
                     <Path Data="M1,2 H2 M5,2 H6 M1,6 H2 M5,6 H6 M1,10 H2 M5,10 H6" StrokeThickness="2"
                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                          VerticalAlignment="Center" Opacity="0.65" Margin="5,0,7,0" />
+                          VerticalAlignment="Center" Margin="5,0,7,0" />
                     <TextBlock Text="{Binding Label}" ToolTip="{Binding Label}" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" />
                 </DockPanel>
@@ -106,12 +111,11 @@
                      AutomationProperties.Name="Search fields" ToolTip="Find a field by name or type. Press Down for results." />
             <Path Style="{StaticResource Symbol}" Data="M1,7 A6,6 0 1 0 13,7 A6,6 0 1 0 1,7 M11,11 L16,16"
                   HorizontalAlignment="Left" Margin="8,0,0,0" IsHitTestVisible="False"
-                  Stroke="{DynamicResource AxialThemeInputForegroundBrush}" Opacity="0.75" />
+                  Stroke="{Binding Foreground, ElementName=FieldSearch}" />
             <TextBlock x:Name="SearchHint" Text="Search fields" IsHitTestVisible="False" VerticalAlignment="Center"
-                       Margin="28,0,0,0" Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Opacity="0.7" />
-            <Button x:Name="ClearSearch" Style="{StaticResource Remove}" HorizontalAlignment="Right" Margin="0,1,1,1"
-                    Visibility="Collapsed" Click="ClearSearchClicked" AutomationProperties.Name="Clear field search"
-                    Foreground="{DynamicResource AxialThemeInputForegroundBrush}" ToolTip="Clear field search" />
+                       Margin="28,0,0,0" Foreground="{Binding Foreground, ElementName=FieldSearch}" />
+            <Button x:Name="ClearSearch" Style="{StaticResource ClearFieldSearch}" HorizontalAlignment="Right" Margin="0,1,1,1"
+                    Visibility="Collapsed" Click="ClearSearchClicked" AutomationProperties.Name="Clear field search" ToolTip="Clear field search" />
         </Grid>
         <Grid Grid.Row="1">
             <ListBox x:Name="FieldCatalog" SelectionMode="Single" SelectionChanged="CatalogSelectionChanged"
@@ -124,7 +128,7 @@
                     <DataTemplate>
                         <DockPanel ToolTip="{Binding Description}" MinHeight="20">
                             <TextBlock DockPanel.Dock="Right" Text="{Binding Uses}" FontSize="11"
-                                       VerticalAlignment="Center" Opacity="0.85" Margin="6,0,4,0" />
+                                       VerticalAlignment="Center" Margin="6,0,4,0" />
                             <TextBlock Text="{Binding Symbol}" Width="27" FontSize="11" FontWeight="SemiBold"
                                        TextAlignment="Center" VerticalAlignment="Center" Margin="0,0,5,0" />
                             <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -145,7 +149,7 @@
                 <Button x:Name="AddFilterButton" Content="Filter" Click="AddFilterClicked" Style="{StaticResource Assign}"
                         ToolTip="Add a filter (Alt+F)" AutomationProperties.Name="Filter selected field" />
             </UniformGrid>
-            <TextBlock x:Name="BuilderMessage" Margin="0,5,0,4" Opacity="0.85" FontSize="11" MaxHeight="18" TextTrimming="CharacterEllipsis"
+            <TextBlock x:Name="BuilderMessage" Margin="0,5,0,4" Foreground="{DynamicResource AxialThemeMutedForegroundBrush}" FontSize="11" MaxHeight="18" TextTrimming="CharacterEllipsis"
                        ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
         <!-- Keep the catalog reachable while scrolling through a large layout. -->

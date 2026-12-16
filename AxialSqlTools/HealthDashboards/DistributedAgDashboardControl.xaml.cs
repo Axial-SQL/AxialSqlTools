@@ -267,7 +267,7 @@ namespace AxialSqlTools
             label.Visibility = VisibleIf(issues != 0);
             label.Text = "! " + issues;
             label.ToolTip = issues == 1 ? "One row needs attention" : issues + " rows need attention";
-            label.SetResourceReference(TextBlock.ForegroundProperty, rows.Any(r => r.Priority == 0) ? "AgBad" : "AgWarning");
+            label.SetResourceReference(TextBlock.ForegroundProperty, StatusBrushKey(rows.Any(r => r.Priority == 0) ? Level.Critical : Level.Warning));
         }
 
         private void TargetChanged(object sender, SelectionChangedEventArgs e)

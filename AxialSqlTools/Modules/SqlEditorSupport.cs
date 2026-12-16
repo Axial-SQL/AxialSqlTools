@@ -28,7 +28,40 @@ namespace AxialSqlTools
             editor.ScrollToHome();
         }
 
-        internal static void ApplyTheme(TextEditor editor, FrameworkElement scope)
+        // AvalonEdit stores concrete token colors, so resolve them again alongside
+        // the selection and caret whenever the tool window receives a theme change.
+        internal static void ApplyHighlightingTheme(IHighlightingDefinition highlighting, TextEditor editor, FrameworkElement scope)
+        {
+            Brush input = scope.TryFindResource("AxialThemeInputBackgroundBrush") as Brush ?? editor.Background;
+            Brush text = scope.TryFindResource("AxialThemeInputForegroundBrush") as Brush ?? editor.Foreground;
+            Color foreground = VsThemeBrushResolver.GetBrushColor(text, SystemColors.WindowTextColor);
+            foreach (var token in highlighting.NamedHighlightingColors)
+            {
+                Brush candidate = scope.TryFindResource(TokenBrush(token.Name)) as Brush;
+                Brush readable = VsThemeBrushResolver.ReadableBrush(candidate, input, text);
+                token.Foreground = new SimpleHighlightingBrush(SystemParameters.HighContrast ? foreground :
+                    VsThemeBrushResolver.GetBrushColor(readable, foreground));
+            }
+        }
+
+        private static string TokenBrush(string name)
+        {
+            switch (name)
+            {
+                case "Keyword": return "AxialThemeLinkBrush";
+                case "Comment":
+                case "SystemObject": return "AxialThemeStatusSuccessBrush";
+                case "String":
+                case "SystemProcedure": return "AxialThemeStatusErrorBrush";
+                case "SystemFunction":
+                case "Command": return "AxialThemeChartSecondaryBrush";
+                case "Variable": return "AxialThemeStatusWarningBrush";
+                case "Operator": return "AxialThemeMutedForegroundBrush";
+                default: return "AxialThemeInputForegroundBrush";
+            }
+        }
+
+        internal static void ApplyTheme(TextEditor editor, FrameworkElement scope, bool useHostColors = false)
         {
             if (editor == null) return;
             var background = VsThemeBrushResolver.GetBrushColor(editor.Background, SystemColors.WindowColor);
@@ -42,19 +75,28 @@ namespace AxialSqlTools
                 using (var reader = XmlReader.Create(stream))
                 {
                     var highlighting = HighlightingLoader.Load(reader, HighlightingManager.Instance);
-                    foreach (var color in highlighting.NamedHighlightingColors)
+                    if (useHostColors)
                     {
-                        var original = color.Foreground?.GetColor(null) ?? foreground;
-                        // Keep SSMS's red strings and magenta functions on light backgrounds.
-                        // A contrast correction there would change their standard hues.
-                        color.Foreground = new SimpleHighlightingBrush(SystemParameters.HighContrast ? foreground
-                            : isLightTheme ? original
-                            : VsThemeBrushResolver.EnsureTextContrast(original, background, foreground));
+                        ApplyHighlightingTheme(highlighting, editor, scope);
+                    }
+                    else
+                    {
+                        foreach (var color in highlighting.NamedHighlightingColors)
+                        {
+                            var original = color.Foreground?.GetColor(null) ?? foreground;
+                            // Keep SSMS's red strings and magenta functions on light backgrounds.
+                            // A contrast correction there would change their standard hues.
+                            color.Foreground = new SimpleHighlightingBrush(SystemParameters.HighContrast ? foreground
+                                : isLightTheme ? original
+                                : VsThemeBrushResolver.EnsureTextContrast(original, background, foreground));
+                        }
                     }
                     editor.SyntaxHighlighting = highlighting;
                 }
             }
 
+            if (useHostColors)
+                editor.TextArea.Caret.CaretBrush = scope.TryFindResource("AxialThemeInputForegroundBrush") as Brush ?? editor.Foreground;
             var selection = scope.TryFindResource("AxialThemeGridSelectionBrush") as Brush ?? SystemColors.HighlightBrush;
             editor.TextArea.SelectionBrush = selection;
             editor.TextArea.SelectionForeground = scope.TryFindResource("AxialThemeGridSelectionTextBrush") as Brush ?? SystemColors.HighlightTextBrush;

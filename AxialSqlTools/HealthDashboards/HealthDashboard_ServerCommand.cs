@@ -1,6 +1,7 @@
 ﻿using System;
 using System.ComponentModel.Design;
 using Microsoft.VisualStudio.Shell;
+using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
 
 namespace AxialSqlTools
@@ -75,6 +76,13 @@ namespace AxialSqlTools
             Instance = new HealthDashboard_ServerCommand(package, commandService);
         }
 
+        private void ShowConnectionWarning(string message)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            VsShellUtilities.ShowMessageBox(package, message, "Server Health", OLEMSGICON.OLEMSGICON_WARNING,
+                OLEMSGBUTTON.OLEMSGBUTTON_OK, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+        }
+
         /// <summary>
         /// Shows the tool window when the menu item is clicked.
         /// </summary>
@@ -93,12 +101,12 @@ namespace AxialSqlTools
             }
             catch (Exception ex)
             {
-                System.Windows.MessageBox.Show("Cannot read the selected connection. " + MetricsService.ErrorMessage(ex), "Server Health");
+                ShowConnectionWarning("Cannot read the selected connection. " + MetricsService.ErrorMessage(ex));
                 return;
             }
             if (string.IsNullOrWhiteSpace(target?.FullConnectionString))
             {
-                System.Windows.MessageBox.Show("Select a connected SQL Server in Object Explorer.", "Server Health");
+                ShowConnectionWarning("Select a connected SQL Server in Object Explorer.");
                 return;
             }
 

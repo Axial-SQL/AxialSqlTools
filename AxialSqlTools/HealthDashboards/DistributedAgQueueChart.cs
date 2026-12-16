@@ -44,9 +44,9 @@ namespace AxialSqlTools
         {
             if (ActualWidth < 140 || ActualHeight < 60) return;
 
-            var muted = TryFindResource("AgMuted") as Brush ?? SystemColors.GrayTextBrush;
-            var accent = TryFindResource("AgAccent") as Brush ?? SystemColors.HighlightBrush;
-            var border = TryFindResource("AgBorder") as Brush ?? SystemColors.ActiveBorderBrush;
+            var muted = TryFindResource("AxialThemeMutedForegroundBrush") as Brush ?? SystemColors.WindowTextBrush;
+            var accent = TryFindResource("AxialThemeChartBrush") as Brush ?? SystemColors.WindowTextBrush;
+            var border = TryFindResource("AxialThemeBorderBrush") as Brush ?? SystemColors.WindowTextBrush;
             var window = DistributedAgQueueHistory.Window;
             var samples = points.Where(p => endUtc >= p.TimestampUtc && endUtc - p.TimestampUtc <= window).ToList();
             var peak = samples.Max(p => p.ValueKb);
@@ -101,8 +101,12 @@ namespace AxialSqlTools
             }
 
             var stroke = new Pen(accent, 2) { LineJoin = PenLineJoin.Round };
-            var color = (accent as SolidColorBrush)?.Color ?? SystemColors.HighlightColor;
-            var fill = new LinearGradientBrush(color, Color.FromArgb(0, color.R, color.G, color.B), 90) { Opacity = 0.2 };
+            Brush fill = null;
+            if (!SystemParameters.HighContrast && accent is SolidColorBrush series)
+            {
+                var color = series.Color;
+                fill = new LinearGradientBrush(color, Color.FromArgb(0, color.R, color.G, color.B), 90) { Opacity = 0.2 };
+            }
             var segment = new List<Point>();
             foreach (var point in samples)
             {
