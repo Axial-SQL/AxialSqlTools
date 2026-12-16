@@ -48,10 +48,13 @@ namespace AxialSqlTools
             internal QueryTemplateFolder Folder { get; }
             internal CommandBarPopup Popup { get; }
             internal CommandBar Bar { get; }
+            internal bool IsNew { get; set; }
+            internal bool Repaired { get; set; }
         }
 
         internal static bool TryGetCommandId(Commands commands, CommandBarControl control, out CommandID id)
         {
+            ThreadHelper.ThrowIfNotOnUIThread();
             return TryReadCommandIdentity(commands, control, out id) && id != null;
         }
 
@@ -272,6 +275,7 @@ namespace AxialSqlTools
             internal string ChildName;
             internal CommandID Identity;
             internal bool IdentityUnavailable;
+            internal bool Retained;
         }
 
         private sealed class DesiredTemplateItem
@@ -312,30 +316,30 @@ namespace AxialSqlTools
             CommandBar root, Aurora.Plugin plugin, Aurora.CommandRegistry registry,
             Func<QueryTemplateFile, Aurora.CommandBase> createHandler, CommandID refreshCommand,
             CommandID openFolderCommand, List<string> warnings, Func<Task> beforeUiOperation,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken, Action rootProcessed = null)
         {
             if (folder == null) throw new ArgumentNullException(nameof(folder));
             if (root == null) throw new ArgumentNullException(nameof(root));
             if (refreshCommand == null || openFolderCommand == null || refreshCommand.Equals(openFolderCommand))
                 throw new ArgumentException("The two built-in template actions must have distinct command identities.");
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             var result = new QueryTemplateReconcileResult();
             var protectedBars = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             CollectDesiredState(folder, protectedBars, result.ActiveCommandNames, registry);
             await CheckpointAsync(beforeUiOperation, cancellationToken);
             var native = await CaptureItemsAsync(root, plugin.Commands, beforeUiOperation, cancellationToken);
             bool refreshFound = false, openFound = false;
-            var protectedControls = new HashSet<CommandBarControl>();
             foreach (var item in native)
             {
-                if (refreshCommand.Equals(item.Identity)) { refreshFound = true; protectedControls.Add(item.Control); }
-                if (openFolderCommand.Equals(item.Identity)) { openFound = true; protectedControls.Add(item.Control); }
+                if (refreshCommand.Equals(item.Identity)) { refreshFound = true; item.Retained = true; }
+                if (openFolderCommand.Equals(item.Identity)) { openFound = true; item.Retained = true; }
             }
             // Validate both built-ins before changing commands or native controls.
             if (!refreshFound || !openFound)
                 throw new InvalidOperationException("The Query Templates menu is not ready: its built-in actions could not be verified.");
             var ancestors = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root.Name };
-            await ReconcileFolderAsync(folder, root, native, protectedControls, protectedBars, ancestors,
-                plugin, registry, createHandler, warnings, result, beforeUiOperation, cancellationToken, 0);
+            await ReconcileFolderAsync(folder, root, native, protectedBars, ancestors,
+                plugin, registry, createHandler, warnings, result, beforeUiOperation, cancellationToken, 0, rootProcessed);
             return result;
         }
 
@@ -357,11 +361,19 @@ namespace AxialSqlTools
         private static async Task<List<NativeTemplateItem>> CaptureItemsAsync(CommandBar bar, Commands commands,
             Func<Task> beforeUiOperation, CancellationToken cancellationToken)
         {
-            var controls = await SnapshotAsync(bar, beforeUiOperation, cancellationToken);
-            var items = new List<NativeTemplateItem>(controls.Count);
-            foreach (var control in controls)
+            await CheckpointAsync(beforeUiOperation, cancellationToken);
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
+            var controls = bar.Controls;
+            int count = controls.Count;
+            if (count < 0 || count > MaximumControlsPerMenu)
+                throw new InvalidOperationException("The templates menu contains an unexpected number of controls.");
+            // Read each control and its binding in the same bounded pass.
+            // No mutation starts before this parent's snapshot is complete.
+            var items = new List<NativeTemplateItem>(count);
+            for (int index = 1; index <= count; index++)
             {
                 await CheckpointAsync(beforeUiOperation, cancellationToken);
+                var control = controls[index];
                 var item = new NativeTemplateItem { Control = control };
                 if (control is CommandBarPopup popup)
                 {
@@ -379,167 +391,180 @@ namespace AxialSqlTools
         }
 
         private static async Task<int> ReconcileFolderAsync(QueryTemplateFolder folder, CommandBar bar,
-            List<NativeTemplateItem> native, HashSet<CommandBarControl> protectedControls,
-            HashSet<string> protectedBars, HashSet<string> ancestors, Aurora.Plugin plugin,
-            Aurora.CommandRegistry registry, Func<QueryTemplateFile, Aurora.CommandBase> createHandler,
+            List<NativeTemplateItem> native, HashSet<string> protectedBars, HashSet<string> ancestors,
+            Aurora.Plugin plugin, Aurora.CommandRegistry registry, Func<QueryTemplateFile, Aurora.CommandBase> createHandler,
             List<string> warnings, QueryTemplateReconcileResult result, Func<Task> beforeUiOperation,
-            CancellationToken cancellationToken, int depth)
+            CancellationToken cancellationToken, int depth, Action rootProcessed = null)
         {
+            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
             if (depth > MaximumMenuDepth)
             {
                 result.Failures++;
                 warnings.Add("Templates menu nesting exceeds the supported depth: " + folder.FullPath);
-                foreach (var name in registry.GetCommandNamesUnderFolder(folder.FullPath)) result.ActiveCommandNames.Add(name);
+                result.ActiveCommandNames.UnionWith(registry.GetCommandNamesUnderFolder(folder.FullPath));
                 return 0;
             }
+
             var popups = new Dictionary<string, NativeTemplateItem>(StringComparer.OrdinalIgnoreCase);
             var buttons = new Dictionary<CommandID, NativeTemplateItem>();
-            foreach (var item in native)
-            {
-                if (item.ChildName != null && !popups.ContainsKey(item.ChildName)) popups.Add(item.ChildName, item);
-                else if (item.Control is CommandBarButton && item.Identity != null && !buttons.ContainsKey(item.Identity))
-                    buttons.Add(item.Identity, item);
-            }
-            var desired = new List<DesiredTemplateItem>();
-            var retained = new HashSet<CommandBarControl>(protectedControls);
-            bool preserveUnknownButtons = false;
             bool hasUnidentifiedButtons = false;
             foreach (var item in native)
-                if (item.Control is CommandBarButton && item.IdentityUnavailable) hasUnidentifiedButtons = true;
+            {
+                if (item.Retained) continue; // The two verified VSCT actions.
+                if (item.ChildName != null && !popups.ContainsKey(item.ChildName)) popups.Add(item.ChildName, item);
+                else if (item.Control is CommandBarButton)
+                {
+                    if (item.IdentityUnavailable) hasUnidentifiedButtons = true;
+                    else if (item.Identity != null && !buttons.ContainsKey(item.Identity)) buttons.Add(item.Identity, item);
+                }
+            }
             if (hasUnidentifiedButtons)
             {
                 result.Failures++;
                 warnings.Add("Could not verify all template button identities in '" + folder.FullPath + "'; unidentified buttons were retained for retry.");
             }
+
+            var desired = new List<DesiredTemplateItem>(folder.Folders.Count + folder.Files.Count);
             foreach (var child in folder.Folders)
             {
                 popups.TryGetValue(child.CommandName, out var existing);
                 desired.Add(new DesiredTemplateItem { Folder = child, Existing = existing });
-                if (existing != null) retained.Add(existing.Control);
-                if (!child.IsAvailable)
-                    foreach (var name in registry.GetCommandNamesUnderFolder(child.FullPath)) result.ActiveCommandNames.Add(name);
+                if (existing != null) existing.Retained = true;
             }
+
+            int loaded = 0;
+            bool preserveUnknownButtons = false;
             foreach (var file in folder.Files)
             {
-                result.ActiveCommandNames.Add(file.CommandName);
+                cancellationToken.ThrowIfCancellationRequested();
                 var item = new DesiredTemplateItem { File = file };
                 desired.Add(item);
+                // With no possible match, register the command when inserting
+                // its button. This also bounds unfinished work on cancellation.
+                if (buttons.Count == 0 && !hasUnidentifiedButtons) continue;
                 await CheckpointAsync(beforeUiOperation, cancellationToken);
                 try
                 {
-                    bool wasCached = registry.IsTemplateCommandCached(file.CommandName);
-                    item.Registration = registry.EnsureTemplateCommand(file.CommandName, file.FullPath, () => createHandler(file));
-                    if (!wasCached) result.AttachedHandlers++;
+                    item.Registration = registry.EnsureTemplateCommand(file, createHandler, out bool attached);
+                    if (attached) result.AttachedHandlers++;
                     buttons.TryGetValue(item.Registration.Identity, out item.Existing);
-                    // A missing/misbound cached control may indicate that the
-                    // host replaced its command. Re-resolve only affected items.
-                    if (wasCached && item.Existing == null)
+                    if (!attached && item.Existing == null)
                     {
-                        item.Registration = registry.EnsureTemplateCommand(file.CommandName, file.FullPath,
-                            () => createHandler(file), forceLookup: true);
+                        // A missing cached binding may have been replaced by SSMS.
+                        item.Registration = registry.EnsureTemplateCommand(file, createHandler, out _, forceLookup: true);
                         buttons.TryGetValue(item.Registration.Identity, out item.Existing);
                     }
-                    if (item.Existing != null) retained.Add(item.Existing.Control);
+                    if (item.Existing == null) continue;
+                    item.Existing.Retained = true;
+                    result.Retained++;
+                    if (item.Registration.Handler.RepairTemplateControl((CommandBarButton)item.Existing.Control,
+                        item.Registration.Command)) result.Repaired++;
+                    loaded++;
+                    result.Loaded++;
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     item.RegistrationFailed = true;
-                    preserveUnknownButtons = true;
+                    if (item.Existing == null) preserveUnknownButtons = true;
                     result.Failures++;
-                    warnings.Add("Could not register template '" + file.FullPath + "': " + ex.Message);
+                    warnings.Add("Could not reconcile template '" + file.FullPath + "': " + ex.Message);
                 }
             }
 
-            // Failed command lookup leaves ownership uncertain. Keep unknown
-            // buttons for a later retry, rather than deleting a working control.
-            var positions = new MenuPositions(native);
+            // Only allocate the position index when inserting before a retained
+            // neighbor. A cold load and an append-only delta need just the count.
+            CommandBarControl nextRetained = null;
+            MenuPositions positions = null;
+            for (int i = desired.Count - 1; i >= 0; i--)
+            {
+                var item = desired[i];
+                if (item.Existing != null) nextRetained = item.Existing.Control;
+                else if (nextRetained != null)
+                {
+                    item.NextRetained = nextRetained;
+                    if (positions == null) positions = new MenuPositions(native);
+                }
+            }
+            int nextPosition = native.Count + 1;
             for (int index = native.Count - 1; index >= 0; index--)
             {
                 var item = native[index];
-                if (retained.Contains(item.Control) || (preserveUnknownButtons && item.Control is CommandBarButton)
-                    || (item.Control is CommandBarButton && item.IdentityUnavailable)) continue;
+                if (item.Retained || (item.Control is CommandBarButton && (preserveUnknownButtons || item.IdentityUnavailable)))
+                    continue;
                 if (await DeleteObsoleteItemAsync(item, protectedBars, ancestors, warnings, result,
-                    beforeUiOperation, cancellationToken, depth)) positions.Remove(item.Control);
+                    beforeUiOperation, cancellationToken, depth))
+                {
+                    positions?.Remove(item.Control);
+                    nextPosition--;
+                }
             }
 
-            CommandBarControl nextRetained = null;
-            for (int i = desired.Count - 1; i >= 0; i--)
-            {
-                desired[i].NextRetained = nextRetained;
-                if (desired[i].Existing != null) nextRetained = desired[i].Existing.Control;
-            }
-            int loaded = 0;
+            // Publish the complete current level in display order before any
+            // expensive child traversal. Root scripts are immediately usable.
+            var children = new List<ChildMenu>(folder.Folders.Count);
             foreach (var item in desired)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (item.RegistrationFailed || (item.File != null && item.Existing == null && hasUnidentifiedButtons)) continue;
+                if (item.File != null && (item.Existing != null || item.RegistrationFailed || hasUnidentifiedButtons))
+                    continue;
                 if (item.Folder != null && !item.Folder.IsAvailable)
                 {
                     if (item.Existing != null) result.Retained++;
                     continue;
                 }
                 await CheckpointAsync(beforeUiOperation, cancellationToken);
-                bool isNew = item.Existing == null;
                 try
                 {
+                    bool isNew = item.Existing == null;
+                    int position = item.NextRetained == null ? nextPosition : positions.Before(item.NextRetained);
                     if (item.Folder != null)
                     {
                         var child = item.Folder;
                         CommandBarPopup popup;
                         if (isNew)
                         {
-                            int position = positions.Before(item.NextRetained);
                             popup = plugin.InsertCommandBarMenuPopup(child.CommandName, bar, position);
-                            positions.InsertBefore(item.NextRetained);
-                            item.Existing = new NativeTemplateItem { Control = popup, ChildBar = popup.CommandBar, ChildName = child.CommandName };
+                            positions?.InsertBefore(item.NextRetained);
+                            nextPosition++;
                             result.Added++;
-                            if (popup.Enabled) popup.Enabled = false;
-                        }
-                        else { popup = (CommandBarPopup)item.Existing.Control; result.Retained++; }
-                        bool repaired = false;
-                        if (!string.Equals(popup.Caption, child.Name, StringComparison.Ordinal)) { popup.Caption = child.Name; repaired = true; }
-                        if (!popup.Visible) { popup.Visible = true; repaired = true; }
-                        if (!ancestors.Add(item.Existing.ChildName))
-                            throw new InvalidOperationException("Skipped cyclic templates submenu: " + child.FullPath);
-                        int childLoaded;
-                        int failuresBeforeChild = result.Failures;
-                        try
-                        {
-                            var childNative = await CaptureItemsAsync(item.Existing.ChildBar, plugin.Commands,
-                                beforeUiOperation, cancellationToken);
-                            childLoaded = await ReconcileFolderAsync(child, item.Existing.ChildBar, childNative,
-                                new HashSet<CommandBarControl>(), protectedBars, ancestors, plugin, registry, createHandler,
-                                warnings, result, beforeUiOperation, cancellationToken, depth + 1);
-                        }
-                        finally { ancestors.Remove(item.Existing.ChildName); }
-                        loaded += childLoaded;
-                        await CheckpointAsync(beforeUiOperation, cancellationToken);
-                        // A partial branch has unknown contents. Preserve its
-                        // current usability until the filesystem/native lookup
-                        // succeeds; newly created branches start disabled.
-                        bool incomplete = result.Failures > failuresBeforeChild || HasUnavailableFolder(child);
-                        bool enabled = childLoaded > 0 || (incomplete && popup.Enabled);
-                        if (popup.Enabled != enabled) { popup.Enabled = enabled; repaired = true; }
-                        if (repaired && !isNew) result.Repaired++;
-                    }
-                    else
-                    {
-                        if (isNew)
-                        {
-                            int position = positions.Before(item.NextRetained);
-                            var button = registry.InsertTemplateControl(item.Registration, bar, position);
-                            positions.InsertBefore(item.NextRetained);
-                            item.Existing = new NativeTemplateItem { Control = button, Identity = item.Registration.Identity };
-                            result.Added++;
-                            item.Registration.Handler.RepairTemplateControl(button, item.Registration.Command);
+                            popup.Enabled = false;
+                            popup.Caption = child.Name;
+                            popup.Visible = true;
                         }
                         else
                         {
+                            popup = (CommandBarPopup)item.Existing.Control;
                             result.Retained++;
-                            if (item.Registration.Handler.RepairTemplateControl((CommandBarButton)item.Existing.Control,
-                                item.Registration.Command)) result.Repaired++;
                         }
+                        var childMenu = new ChildMenu(child, popup, isNew ? popup.CommandBar : item.Existing.ChildBar)
+                        {
+                            IsNew = isNew
+                        };
+                        if (!isNew)
+                        {
+                            if (!string.Equals(popup.Caption, child.Name, StringComparison.Ordinal))
+                            {
+                                popup.Caption = child.Name;
+                                childMenu.Repaired = true;
+                            }
+                            if (!popup.Visible) { popup.Visible = true; childMenu.Repaired = true; }
+                        }
+                        children.Add(childMenu);
+                    }
+                    else
+                    {
+                        if (item.Registration == null)
+                        {
+                            item.Registration = registry.EnsureTemplateCommand(item.File, createHandler,
+                                out bool attached, forceLookup: true);
+                            if (attached) result.AttachedHandlers++;
+                        }
+                        var button = registry.InsertTemplateControl(item.Registration, bar, position);
+                        positions?.InsertBefore(item.NextRetained);
+                        nextPosition++;
+                        result.Added++;
+                        item.Registration.Handler.InitializeTemplateControl(button, item.Registration.Command);
                         loaded++;
                         result.Loaded++;
                     }
@@ -549,18 +574,47 @@ namespace AxialSqlTools
                 {
                     result.Failures++;
                     if (item.Folder != null)
-                        foreach (var name in registry.GetCommandNamesUnderFolder(item.Folder.FullPath)) result.ActiveCommandNames.Add(name);
+                        result.ActiveCommandNames.UnionWith(registry.GetCommandNamesUnderFolder(item.Folder.FullPath));
                     warnings.Add("Could not reconcile template '" + (item.Folder?.FullPath ?? item.File.FullPath) + "': " + ex.Message);
                 }
             }
-            return loaded;
-        }
+            rootProcessed?.Invoke();
 
-        private static bool HasUnavailableFolder(QueryTemplateFolder folder)
-        {
-            if (!folder.IsAvailable) return true;
-            foreach (var child in folder.Folders) if (HasUnavailableFolder(child)) return true;
-            return false;
+            foreach (var child in children)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    var name = child.Folder.CommandName;
+                    if (!ancestors.Add(name))
+                        throw new InvalidOperationException("Skipped cyclic templates submenu: " + child.Folder.FullPath);
+                    int failuresBeforeChild = result.Failures;
+                    int childLoaded;
+                    try
+                    {
+                        var childNative = await CaptureItemsAsync(child.Bar, plugin.Commands, beforeUiOperation, cancellationToken);
+                        childLoaded = await ReconcileFolderAsync(child.Folder, child.Bar, childNative, protectedBars, ancestors,
+                            plugin, registry, createHandler, warnings, result, beforeUiOperation, cancellationToken, depth + 1);
+                    }
+                    finally { ancestors.Remove(name); }
+                    loaded += childLoaded;
+                    await CheckpointAsync(beforeUiOperation, cancellationToken);
+                    // Unknown contents must not disable a previously working branch.
+                    bool incomplete = result.Failures > failuresBeforeChild || child.Folder.HasUnavailableFolder;
+                    bool wasEnabled = child.Popup.Enabled;
+                    bool enabled = childLoaded > 0 || (incomplete && wasEnabled);
+                    if (wasEnabled != enabled) { child.Popup.Enabled = enabled; child.Repaired = true; }
+                    if (child.Repaired && !child.IsNew) result.Repaired++;
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    result.Failures++;
+                    result.ActiveCommandNames.UnionWith(registry.GetCommandNamesUnderFolder(child.Folder.FullPath));
+                    warnings.Add("Could not reconcile templates menu '" + child.Folder.FullPath + "': " + ex.Message);
+                }
+            }
+            return loaded;
         }
 
         private static async Task<bool> DeleteObsoleteItemAsync(NativeTemplateItem item,

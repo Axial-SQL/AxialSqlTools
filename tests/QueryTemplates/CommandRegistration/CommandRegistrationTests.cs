@@ -25,6 +25,7 @@ internal static partial class CommandRegistrationTests
             Run("A success HRESULT with no control is rejected", NullControl);
             Run("A command from another group is never reused", ForeignCommandCollision);
             Run("Refresh replaces handlers without duplicate controls or callbacks", HandlerReplacement);
+            Run("Failed callback replacement keeps the working ID and releases the provisional ID", FailedCallbackReplacement);
             Run("Removing unused commands deletes bindings and disables stale callbacks", RemovedHandlers);
             Run("Cleanup leaves unrelated and untracked persisted commands untouched", PersistedCleanup);
             Run("Cleanup reports deletion failure while disabling obsolete handlers", CleanupFailure);
@@ -152,6 +153,34 @@ internal static partial class CommandRegistrationTests
         Equal(1, fixture.Proffer.NamedCalls);
         Equal(1, fixture.Proffer.ControlCalls);
         Equal(1, fixture.MenuService.Count);
+    }
+
+    private static void FailedCallbackReplacement()
+    {
+        var fixture = new Fixture();
+        var original = fixture.Handler("existing");
+        fixture.Registry.RegisterCommand(false, original, true);
+        var originalButton = (CommandBarButton)fixture.Bar.Controls[1];
+        var existing = fixture.App.Commands.Item("existing", -1);
+        int replacementId = existing.ID + 100;
+        existing.ID = replacementId;
+        fixture.MenuService.WhileAdding = command => throw new InvalidOperationException("Failure after publication");
+        Throws<InvalidOperationException>(() => fixture.Registry.RegisterCommand(false, fixture.Handler("existing"), true));
+        Equal(1, fixture.MenuService.Count);
+        Equal(1, fixture.Bar.Controls.Count);
+        originalButton.Click();
+        Equal(1, original.Invocations);
+
+        // The failed replacement must leave neither a handler nor a service
+        // entry behind if the shell subsequently assigns its ID elsewhere.
+        fixture.MenuService.WhileAdding = null;
+        existing.ID = originalButton.NativeId;
+        fixture.App.Commands.Add("another", fixture.Group, replacementId);
+        var another = fixture.Handler("another");
+        fixture.Registry.RegisterCommand(false, another, true);
+        ((CommandBarButton)fixture.Bar.Controls[2]).Click();
+        Equal(1, another.Invocations);
+        Equal(1, original.Invocations);
     }
 
     private static void RemovedHandlers()

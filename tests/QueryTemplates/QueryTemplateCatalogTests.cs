@@ -1,5 +1,6 @@
 using AxialSqlTools;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -13,6 +14,8 @@ internal static class QueryTemplateCatalogTests
         try
         {
             Run("Root and nested files are sorted and all extensions are retained", SortedTree);
+            Run("Each folder uses one listing and its returned directory metadata", SingleListing);
+            Run("An unavailable grandchild marks only its branch and ancestors", UnavailableGrandchild);
             Run("Existing command identities survive additions and deletions", StableNames);
             Run("Renames get a new identity without changing sibling identities", Rename);
             Run("Command identities normalize path case and trailing separators", NormalizedNames);
@@ -21,6 +24,7 @@ internal static class QueryTemplateCatalogTests
             Run("Missing root propagates failure", MissingRoot);
             Run("Directory reparse points are skipped without traversing them", ReparsePoint);
             Run("Cancellation before and during discovery propagates", Cancellation);
+            Run("Cancellation interrupts a large directory listing and releases the iterator", CancellationDuringListing);
             Run("Empty folder produces an empty catalog", EmptyFolder);
             Console.WriteLine("Passed " + _passed + " Query Templates catalog tests.");
             return 0;
@@ -81,6 +85,46 @@ internal static class QueryTemplateCatalogTests
         });
     }
 
+    private static void SingleListing()
+    {
+        WithFolder(root =>
+        {
+            Write(root, "root.sql");
+            Write(root, Path.Combine("one", "nested", "child.sql"));
+            Write(root, Path.Combine("two", "second.txt"));
+            var fileSystem = new TestFileSystem();
+            var catalog = QueryTemplateCatalog.Load(root, CancellationToken.None, fileSystem);
+            Equal(3, catalog.FileCount);
+            Equal(4, fileSystem.Listings.Count);
+            Equal(4, fileSystem.Listings.Distinct().Count());
+            Equal(3, fileSystem.AttributesRead);
+            Assert(!catalog.Root.HasUnavailableFolder, "A complete catalog was marked incomplete.");
+            // Reusing a hash provider must retain the persisted command identities.
+            var child = catalog.Root.Folders[0].Folders[0];
+            Equal(QueryTemplateCatalog.GetCommandName(child.FullPath, true), child.CommandName);
+            Equal(QueryTemplateCatalog.GetCommandName(child.Files[0].FullPath, false), child.Files[0].CommandName);
+        });
+    }
+
+    private static void UnavailableGrandchild()
+    {
+        WithFolder(root =>
+        {
+            Write(root, Path.Combine("one", "nested", "child.sql"));
+            Write(root, Path.Combine("two", "second.sql"));
+            var fileSystem = new TestFileSystem { FailListingPath = Path.Combine(root, "one", "nested") };
+            var catalog = QueryTemplateCatalog.Load(root, CancellationToken.None, fileSystem);
+            Equal(1, catalog.FileCount);
+            var parent = catalog.Root.Folders[0];
+            Assert(catalog.Root.HasUnavailableFolder && parent.HasUnavailableFolder && parent.Folders[0].HasUnavailableFolder,
+                "An unavailable branch must retain its ancestor menus.");
+            Assert(catalog.Root.IsAvailable && parent.IsAvailable && !parent.Folders[0].IsAvailable,
+                "Only the unreadable folder itself should be treated as unreadable.");
+            Assert(!catalog.Root.Folders[1].HasUnavailableFolder, "A readable sibling inherited another branch's warning.");
+            Assert(!Load(root).Root.HasUnavailableFolder, "An earlier read failure leaked into a new snapshot.");
+        });
+    }
+
     private static void Rename()
     {
         WithFolder(root =>
@@ -117,7 +161,7 @@ internal static class QueryTemplateCatalogTests
             Write(root, Path.Combine("bad", "hidden.sql"));
             Write(root, Path.Combine("good", "visible.sql"));
             string denied = Path.Combine(root, "bad");
-            var fileSystem = new TestFileSystem { FailFilesPath = denied };
+            var fileSystem = new TestFileSystem { FailListingPath = denied };
             var catalog = QueryTemplateCatalog.Load(root, CancellationToken.None, fileSystem);
             Equal(2, catalog.FileCount);
             Equal("root.sql", catalog.Root.Files[0].Name);
@@ -141,7 +185,7 @@ internal static class QueryTemplateCatalogTests
         {
             Write(root, "root.sql");
             Throws<UnauthorizedAccessException>(() => QueryTemplateCatalog.Load(root, CancellationToken.None,
-                new TestFileSystem { FailFilesPath = root }));
+                new TestFileSystem { FailListingPath = root }));
         });
     }
 
@@ -157,12 +201,14 @@ internal static class QueryTemplateCatalogTests
             Write(root, "root.sql");
             Write(root, Path.Combine("link", "never-read.sql"));
             string link = Path.Combine(root, "link");
-            var fileSystem = new TestFileSystem { ReparsePath = link, FailFilesPath = link };
+            var fileSystem = new TestFileSystem { ReparsePath = link, FailListingPath = link };
             var catalog = QueryTemplateCatalog.Load(root, CancellationToken.None, fileSystem);
             Equal(1, catalog.FileCount);
             Equal(0, catalog.Root.Folders.Count);
             Equal(1, catalog.Warnings.Count);
             Assert(catalog.Warnings[0].Contains("Skipped linked"), "Linked folder was traversed.");
+            Equal(1, fileSystem.Listings.Count);
+            Assert(!catalog.Root.HasUnavailableFolder, "An intentionally skipped link was treated as unreadable.");
         });
     }
 
@@ -177,15 +223,31 @@ internal static class QueryTemplateCatalogTests
             }
             using (var empty = new CancellationTokenSource())
             {
-                var fileSystem = new TestFileSystem { BeforeGetFiles = _ => empty.Cancel() };
+                var fileSystem = new TestFileSystem { BeforeListing = _ => empty.Cancel() };
                 Throws<OperationCanceledException>(() => QueryTemplateCatalog.Load(root, empty.Token, fileSystem));
             }
             Write(root, "root.sql");
             Write(root, Path.Combine("nested", "child.sql"));
             using (var during = new CancellationTokenSource())
             {
-                var fileSystem = new TestFileSystem { BeforeGetFiles = _ => during.Cancel() };
+                var fileSystem = new TestFileSystem { BeforeListing = _ => during.Cancel() };
                 Throws<OperationCanceledException>(() => QueryTemplateCatalog.Load(root, during.Token, fileSystem));
+            }
+        });
+    }
+
+    private static void CancellationDuringListing()
+    {
+        WithFolder(root =>
+        {
+            for (int i = 0; i < 32; i++) Write(root, i + ".sql");
+            using (var during = new CancellationTokenSource())
+            {
+                int yielded = 0;
+                var fileSystem = new TestFileSystem { BeforeEntry = () => { if (++yielded == 5) during.Cancel(); } };
+                Throws<OperationCanceledException>(() => QueryTemplateCatalog.Load(root, during.Token, fileSystem));
+                Equal(5, yielded);
+                Assert(!fileSystem.IsListing, "Cancellation left a directory iterator open.");
             }
         });
     }
@@ -238,22 +300,39 @@ internal static class QueryTemplateCatalogTests
 
     private sealed class TestFileSystem : IQueryTemplateFileSystem
     {
-        public string FailFilesPath;
+        public string FailListingPath;
         public string ReparsePath;
-        public Action<string> BeforeGetFiles;
+        public Action<string> BeforeListing;
+        public Action BeforeEntry;
+        public readonly List<string> Listings = new List<string>();
+        private readonly HashSet<DirectoryInfo> _listedDirectories = new HashSet<DirectoryInfo>();
+        public int AttributesRead;
+        public bool IsListing;
 
-        public string[] GetDirectories(string path) => Directory.GetDirectories(path);
-
-        public string[] GetFiles(string path)
+        public IEnumerable<FileSystemInfo> EnumerateEntries(string path)
         {
-            BeforeGetFiles?.Invoke(path);
-            if (path == FailFilesPath) throw new UnauthorizedAccessException("Simulated access denied.");
-            return Directory.GetFiles(path);
+            Assert(!IsListing, "Child discovery retained a parent search handle.");
+            IsListing = true;
+            try
+            {
+                Listings.Add(path);
+                BeforeListing?.Invoke(path);
+                if (path == FailListingPath) throw new UnauthorizedAccessException("Simulated access denied.");
+                foreach (var entry in new DirectoryInfo(path).EnumerateFileSystemInfos())
+                {
+                    if (entry is DirectoryInfo directory) _listedDirectories.Add(directory);
+                    BeforeEntry?.Invoke();
+                    yield return entry;
+                }
+            }
+            finally { IsListing = false; }
         }
 
-        public FileAttributes GetAttributes(string path)
+        public FileAttributes GetAttributes(DirectoryInfo directory)
         {
-            return path == ReparsePath ? FileAttributes.Directory | FileAttributes.ReparsePoint : File.GetAttributes(path);
+            Assert(_listedDirectories.Remove(directory), "Directory metadata was discarded or requested twice.");
+            AttributesRead++;
+            return directory.FullName == ReparsePath ? FileAttributes.Directory | FileAttributes.ReparsePoint : directory.Attributes;
         }
     }
 }
