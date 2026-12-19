@@ -1,15 +1,16 @@
 <UserControl x:Class="AxialSqlTools.RecipientEditor"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             x:Name="Editor" Foreground="{DynamicResource AxialThemeForegroundBrush}">
+             x:Name="Editor" HorizontalContentAlignment="Stretch" Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <UserControl.Resources>
         <DataTemplate x:Key="RecipientChip">
-            <Grid Margin="0,2,5,2">
+            <Grid Margin="2,1,2,1" Cursor="Arrow">
                 <Border Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" CornerRadius="12"
                         BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="1"/>
                 <DockPanel Margin="8,1,3,1">
-                    <TextBlock Text="&#xE77B;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="0,0,5,0"
-                               Foreground="{DynamicResource AxialThemeLinkBrush}" VerticalAlignment="Center"/>
+                    <Path Data="M5,4 A3,3 0 1 0 11,4 A3,3 0 1 0 5,4 M2,15 C2,8 14,8 14,15 Z"
+                          Stroke="{DynamicResource AxialThemeLinkBrush}" StrokeThickness="1.2" Stretch="Uniform"
+                          Width="12" Height="12" Margin="0,0,5,0" VerticalAlignment="Center"/>
                     <Button DockPanel.Dock="Right" Content="&#xD7;" FontSize="15" Width="20" Height="21" MinHeight="0"
                             Margin="3,0,0,0" Padding="0" Click="RemoveRecipient"
                             ToolTip="{Binding StringFormat='Remove {0}'}"
@@ -21,38 +22,50 @@
         </DataTemplate>
     </UserControl.Resources>
     <StackPanel>
-        <ScrollViewer x:Name="RecipientScroll" Focusable="False" MaxHeight="112" VerticalScrollBarVisibility="Auto"
-                      HorizontalScrollBarVisibility="Disabled">
-            <WrapPanel x:Name="Recipients" Background="Transparent" MouseLeftButtonDown="PanelClick">
-                <Grid MinWidth="102" MaxWidth="{Binding ActualWidth, ElementName=Recipients}" MinHeight="27">
-                    <TextBox x:Name="AddressBox" Background="{DynamicResource AxialThemeInputBackgroundBrush}" BorderThickness="0" VerticalContentAlignment="Center"
-                             Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Padding="2,1"
-                             AutomationProperties.Name="{Binding Path=(AutomationProperties.Name), ElementName=Editor}"
-                             AutomationProperties.HelpText="Separate addresses with commas or semicolons. Use Down to browse recent recipients."
-                             TextChanged="AddressChanged" PreviewTextInput="AddressTyping" DataObject.Pasting="PasteAddresses"
-                             PreviewKeyDown="AddressKeyDown" LostKeyboardFocus="AddressLostFocus"
-                             PreviewMouseLeftButtonUp="AddressClick"/>
-                    <TextBlock Text="Add recipient" IsHitTestVisible="False" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource AxialThemeInputForegroundBrush}" FontStyle="Italic">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Visibility" Value="Collapsed"/>
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding Text, ElementName=AddressBox}" Value="">
-                                        <Setter Property="Visibility" Value="Visible"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                    <Popup x:Name="SuggestionsPopup" PlacementTarget="{Binding ElementName=AddressBox}"
-                           Placement="Bottom" VerticalOffset="2" Focusable="False" StaysOpen="False">
-                        <ListBox x:Name="Suggestions" MinWidth="210" MaxWidth="440" MaxHeight="180" Focusable="False"
-                                 Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                                 BorderBrush="{DynamicResource AxialThemeBorderBrush}" AutomationProperties.Name="Recent recipients" PreviewMouseLeftButtonDown="ChooseSuggestion"/>
-                    </Popup>
-                </Grid>
-            </WrapPanel>
-        </ScrollViewer>
+        <Border BorderThickness="1" Background="{DynamicResource AxialThemeInputBackgroundBrush}">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeBorderBrush}"/>
+                    <Style.Triggers>
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource AxialThemeAccentBrush}"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <ScrollViewer x:Name="RecipientScroll" Focusable="False" MaxHeight="112" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" Background="Transparent">
+                <WrapPanel x:Name="Recipients" Background="Transparent" Cursor="IBeam" MouseLeftButtonUp="PanelClick">
+                    <Grid MaxWidth="{Binding ActualWidth, ElementName=Recipients}" MinHeight="24">
+                        <TextBox x:Name="AddressBox" Background="{DynamicResource AxialThemeInputBackgroundBrush}" BorderThickness="0" VerticalContentAlignment="Center"
+                                 Foreground="{DynamicResource AxialThemeInputForegroundBrush}" Padding="3,1"
+                                 AutomationProperties.Name="{Binding Path=(AutomationProperties.Name), ElementName=Editor}"
+                                 AutomationProperties.HelpText="Separate addresses with commas or semicolons. Use Down to browse recent recipients."
+                                 TextChanged="AddressChanged" PreviewTextInput="AddressTyping" DataObject.Pasting="PasteAddresses"
+                                 PreviewKeyDown="AddressKeyDown" LostKeyboardFocus="AddressLostFocus"
+                                 PreviewMouseLeftButtonUp="AddressClick"/>
+                        <TextBlock Text="Add recipient" IsHitTestVisible="False" Margin="5,0" VerticalAlignment="Center" Foreground="{DynamicResource AxialThemeInputForegroundBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Hidden"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Text, ElementName=AddressBox}" Value="">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <Popup x:Name="SuggestionsPopup" PlacementTarget="{Binding ElementName=AddressBox}"
+                               Placement="Bottom" VerticalOffset="2" Focusable="False" StaysOpen="False">
+                            <ListBox x:Name="Suggestions" MinWidth="210" MaxWidth="440" MaxHeight="180" Focusable="False"
+                                     Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
+                                     BorderBrush="{DynamicResource AxialThemeBorderBrush}" AutomationProperties.Name="Recent recipients" PreviewMouseLeftButtonDown="ChooseSuggestion"/>
+                        </Popup>
+                    </Grid>
+                </WrapPanel>
+            </ScrollViewer>
+        </Border>
         <TextBlock x:Name="ErrorLabel" Visibility="Collapsed" TextWrapping="Wrap"
                    Foreground="{DynamicResource AxialThemeStatusErrorBrush}"/>
     </StackPanel>

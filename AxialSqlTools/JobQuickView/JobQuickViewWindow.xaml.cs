@@ -447,7 +447,11 @@ namespace AxialSqlTools.JobQuickView
             SelectDraft(StepsList.SelectedItem as StepDraft);
         }
 
-        private void ClearSearch_Click(object sender, RoutedEventArgs e) => StepSearch.Clear();
+        private void ClearSearch_Click(object sender, RoutedEventArgs e)
+        {
+            StepSearch.Clear();
+            StepSearch.Focus();
+        }
 
         private void StepSearch_KeyDown(object sender, KeyEventArgs e)
         {
@@ -533,7 +537,9 @@ namespace AxialSqlTools.JobQuickView
             UpdateOpenStep();
             StepsList.IsEnabled = StepSearch.IsEnabled = ClearSearchButton.IsEnabled = !busy;
             CommandEditor.IsReadOnly = selectedDraft == null || busy;
-            FormatButton.IsEnabled = !busy && !refreshing && selectedDraft?.Original.IsSql == true && !selectedDraft.IsRemoved;
+            bool sqlStep = selectedDraft?.Original.IsSql == true;
+            FormatButton.Visibility = sqlStep ? Visibility.Visible : Visibility.Collapsed;
+            FormatButton.IsEnabled = sqlStep && !busy && !refreshing && !selectedDraft.IsRemoved;
             FindButton.IsEnabled = selectedDraft != null;
             // Child buttons bind to StepDraft.CanSave/IsDirty. Do not overwrite those bindings.
             EditorActions.IsEnabled = canAct;
@@ -841,9 +847,7 @@ namespace AxialSqlTools.JobQuickView
 
         private void Layout_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            bool compact = e.NewSize.Height < 650;
             RecentCaption.Visibility = e.NewSize.Width < 1020 ? Visibility.Collapsed : Visibility.Visible;
-            HistoryEntriesGrid.RowHeight = compact ? 30 : 37;
             HistoryEntriesGrid.MaxHeight = Math.Max(124, (e.NewSize.Height - 310) * 0.56);
         }
 
