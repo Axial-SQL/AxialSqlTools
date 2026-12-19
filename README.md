@@ -10,7 +10,7 @@ Axial SQL Tools is made available under the Apache License 2.0 together with an 
 
 If the extension helps streamline your SSMS workflow, please consider giving the repository a :star: star. Stars help other SQL Server users discover the project and show support for the contributors who keep it moving forward.
 
-<img width="589" height="514" alt="image" src="https://github.com/user-attachments/assets/8a568cbf-22e0-4991-a391-9b3d7e47ce0b" />
+<img width="593" height="516" alt="image" src="https://github.com/user-attachments/assets/d91f9b67-c4b9-4e98-a441-892aa81a5338" />
 
 ## Main Features - (see Wiki for more details)
 
