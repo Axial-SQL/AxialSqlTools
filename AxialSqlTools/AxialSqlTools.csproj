@@ -333,6 +333,8 @@
     <Compile Include="WindowSettings\SsmsFormatterSettingsDialog.xaml.cs">
       <DependentUpon>SsmsFormatterSettingsDialog.xaml</DependentUpon>
     </Compile>
+    <Compile Include="WindowSettings\FormatOptionsControl.xaml.cs"><DependentUpon>FormatOptionsControl.xaml</DependentUpon></Compile>
+    <Compile Include="WindowSettings\TemplateDownload.cs" />
     <Compile Include="WindowSettings\SettingsWindow.cs" />
     <Compile Include="WindowSettings\SettingsWindowCommand.cs" />
     <Compile Include="WindowSettings\SettingsWindowControl.xaml.cs">
@@ -754,6 +756,7 @@
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>
     </Page>
+    <Page Include="WindowSettings\FormatOptionsControl.xaml"><Generator>MSBuild:Compile</Generator><SubType>Designer</SubType></Page>
     <Page Include="WindowSettings\SettingsWindowControl.xaml">
       <Generator>MSBuild:Compile</Generator>
       <SubType>Designer</SubType>

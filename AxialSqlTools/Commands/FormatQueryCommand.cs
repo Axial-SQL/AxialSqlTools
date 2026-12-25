@@ -1,21 +1,10 @@
-﻿using System;
-using System.Collections.Generic;
+using System;
 using System.ComponentModel.Design;
-using System.Globalization;
-using System.IO;
-using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Windows.Input;
 using EnvDTE;
-using Microsoft.SqlServer.Management.UI.VSIntegration;
-using Microsoft.SqlServer.Management.UI.VSIntegration.Editors;
-using Microsoft.SqlServer.TransactSql.ScriptDom;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using Task = System.Threading.Tasks.Task;
-using static AxialSqlTools.AxialSqlToolsPackage;
-using System.Windows.Input;
-using System.Windows.Interop;
 
 namespace AxialSqlTools
 {
@@ -102,84 +91,51 @@ namespace AxialSqlTools
             ThreadHelper.ThrowIfNotOnUIThread();
             DTE dte = Package.GetGlobalService(typeof(DTE)) as DTE;            
 
-            if (dte?.ActiveDocument != null)
-            {        
-                
-                var formatSettings = SettingsManager.GetTSqlCodeFormatSettings();
+            var document = dte?.ActiveDocument;
+            if (document == null) return;
+            try
+            {
+                if (!(document.Selection is TextSelection selection)) return;
+                var textDoc = document.Object("TextDocument") as TextDocument;
+                bool selected = !string.IsNullOrWhiteSpace(selection.Text);
+                if (!selected && textDoc == null) return;
+                string ReadSql() => selected ? selection.Text : textDoc.StartPoint.CreateEditPoint().GetText(textDoc.EndPoint);
+                int selectionOffset = selection.TopPoint.AbsoluteCharOffset;
+                string original = ReadSql();
+                if (string.IsNullOrWhiteSpace(original)) return;
+
+                var options = SettingsManager.GetTSqlCodeFormatSettings();
                 if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
                 {
-                    // Own the dialog by VS main window
-                    var dlg = new FormatOptionsDialog(formatSettings);
-                    var uiShell = Package.GetGlobalService(typeof(SVsUIShell)) as IVsUIShell;
-                    if (uiShell != null && uiShell.GetDialogOwnerHwnd(out var hwnd) == 0 && hwnd != IntPtr.Zero)
-                    {
-                        new WindowInteropHelper(dlg).Owner = hwnd;
-                    }
-
-                    var ok = dlg.ShowDialog();
-                    if (ok != true)
-                    {
-                        return; // user canceled
-                    }
-                    formatSettings = dlg.Settings; 
+                    var dialog = new FormatOptionsDialog(options, original.Trim(), selected, SsmsFormatterHost.GetActiveBuffer());
+                    if (dialog.ShowModal() != true) return;
+                    options = dialog.Settings;
                 }
 
-
-                try
+                var formatter = SsmsFormatterHost.Create(options.disregardSsmsFormatterSettings);
+                // Both the preview dialog and formatter initialization can yield to the shell.
+                if (!ReferenceEquals(document, dte.ActiveDocument) || selected != !string.IsNullOrWhiteSpace(selection.Text)
+                    || (selected && selection.TopPoint.AbsoluteCharOffset != selectionOffset)
+                    || !string.Equals(original, ReadSql(), StringComparison.Ordinal))
+                    throw new InvalidOperationException("The active SQL changed. Try Format again.");
+                string result = TSqlFormatter.FormatCode(original.Trim(), options, formatter.Parser, formatter.Generator);
+                if (selected)
                 {
-                    var document = dte.ActiveDocument;
-                    var formatter = SsmsFormatterHost.Create(formatSettings.disregardSsmsFormatterSettings);
-                    // Loading SSMS settings can yield to the shell. Keep the original DTE document.
-                    if (!ReferenceEquals(document, dte.ActiveDocument))
-                        throw new InvalidOperationException("The active query changed while loading formatter settings. Try Format again.");
-                    TextSelection selection = document.Selection as TextSelection;
-                    if (selection == null) return;
-
-                    string existingCommandText = selection.Text.Trim();
-
-                    if (!string.IsNullOrEmpty(existingCommandText))
-                    {
-                        string result = TSqlFormatter.FormatCode(existingCommandText, formatSettings, formatter.Parser, formatter.Generator);
-                        selection.Delete();
-                        selection.Insert(result);
-                        return;
-                    }
-
-                    // continue formatiing the entire document when nothing is selected                    
-                    TextDocument textDoc = document.Object("TextDocument") as TextDocument;
-                    if (textDoc != null)
-                    {
-                        existingCommandText = textDoc.CreateEditPoint(textDoc.StartPoint).GetText(textDoc.EndPoint).Trim();
-
-                        if (!string.IsNullOrEmpty(existingCommandText))
-                        {
-                            string result = TSqlFormatter.FormatCode(existingCommandText, formatSettings, formatter.Parser, formatter.Generator);
-
-
-                            EditPoint startPoint = textDoc.StartPoint.CreateEditPoint();
-                            startPoint.ReplaceText(textDoc.EndPoint, result, (int)vsEPReplaceTextOptions.vsEPReplaceTextKeepMarkers);
-                            
-                            return;
-                        }
-                    }
-
+                    selection.Delete();
+                    selection.Insert(result);
                 }
-                catch (Exception ex)
+                else
                 {
-
-                    // Show a message box to prove we were here
-                    VsShellUtilities.ShowMessageBox(
-                        this.package,
-                        ex.Message,
-                        "Unable to format SQL",
-                        OLEMSGICON.OLEMSGICON_WARNING,
-                        OLEMSGBUTTON.OLEMSGBUTTON_OK,
-                        OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
-
+                    textDoc.StartPoint.CreateEditPoint().ReplaceText(textDoc.EndPoint, result,
+                        (int)vsEPReplaceTextOptions.vsEPReplaceTextKeepMarkers);
                 }
             }
-
-        }        
-
+            catch (Exception ex)
+            {
+                VsShellUtilities.ShowMessageBox(package, ex.Message, "Unable to format SQL",
+                    OLEMSGICON.OLEMSGICON_WARNING, OLEMSGBUTTON.OLEMSGBUTTON_OK,
+                    OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+            }
+        }
     }
 }
