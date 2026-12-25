@@ -1,368 +1,243 @@
-﻿namespace AxialSqlTools
-{
-    using Microsoft.VisualStudio.Shell;
-    using Microsoft.Win32;
-    using System;
-    using System.Collections.Generic;
-    using Microsoft.Data.SqlClient;
-    using System.IO;
-    using System.Linq;
-    using System.Text;
-    using System.Threading.Tasks;
-    using System.Windows;
-    using System.Windows.Controls;
+using DocumentFormat.OpenXml.Packaging;
+using Microsoft.Data.SqlClient;
+using Microsoft.Win32;
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
 
-    /// <summary>
-    /// Interaction logic for the Data Import tool window.
-    /// </summary>
-    public partial class DataImportWindowControl : UserControl
+namespace AxialSqlTools
+{
+    public partial class DataImportWindowControl : UserControl, IDisposable
     {
-        private readonly ToolWindowThemeController themeController;
-        private ScriptFactoryAccess.ConnectionInfo targetConnection;
-        private string selectedExcelPath;
-        private bool isImporting;
+        private readonly ToolWindowThemeController theme;
+        private ScriptFactoryAccess.ConnectionInfo target;
+        private ExcelImport.WorksheetData snapshot;
+        private TransferPreview preview;
+        private CancellationTokenSource operation;
+        private bool disposed;
 
         public DataImportWindowControl()
         {
             InitializeComponent();
-            themeController = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
-            UpdateStatus("Choose an Excel file to get started.");
+            theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
+            UpdateState();
         }
 
-        private void ButtonBrowse_OnClick(object sender, RoutedEventArgs e)
+        private void UpdateState()
         {
-            var dialog = new OpenFileDialog
-            {
-                Filter = "Excel Workbook (*.xlsx)|*.xlsx|All Files (*.*)|*.*",
-                CheckFileExists = true,
-                Multiselect = false
-            };
+            if (!IsInitialized || disposed) return;
+            bool busy = operation != null;
+            bool schema = Mode.SelectedIndex == (int)TransferMode.SchemaOnly;
+            bool replace = Mode.SelectedIndex == (int)TransferMode.Replace;
+            TargetSummary.Text = (Mode.SelectedItem as ComboBoxItem)?.Content + "   |   " +
+                (target?.DisplayName ?? "Choose a SQL Server database") + "   /   " +
+                (string.IsNullOrWhiteSpace(TableName.Text) ? "Choose a table" : TableName.Text.Trim());
+            TargetSummary.SetResourceReference(ForegroundProperty, replace ? "AxialThemeStatusWarningBrush" : "AxialThemeForegroundBrush");
+            Setup.IsEnabled = !busy;
+            PreviewButton.Visibility = ImportButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+            Busy.Visibility = CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            CancelButton.IsEnabled = busy;
+            PreviewButton.IsEnabled = Sheet.SelectedItem != null;
+            ImportButton.IsEnabled = snapshot != null && target != null && !string.IsNullOrWhiteSpace(TableName.Text) &&
+                (schema || snapshot.Table.Rows.Count > 0);
+            ImportButton.Content = replace ? "Replace rows..." : schema ? "Create table" : "Import";
+            ImportButton.SetResourceReference(StyleProperty, replace ? "AxialDangerButtonStyle" : "AxialPrimaryButtonStyle");
+            CreateMissing.Visibility = schema ? Visibility.Collapsed : Visibility.Visible;
+            Hint.SetResourceReference(ForegroundProperty, replace ? "AxialThemeStatusWarningBrush" : "AxialThemeForegroundBrush");
+            Hint.Text = replace ? "Replace every destination row in a transaction. The worksheet must contain data." :
+                schema ? "Create a new table with the inferred types. Existing tables are never modified." :
+                "Append rows to the selected table. Existing rows are preserved.";
+        }
 
-            bool? result = dialog.ShowDialog();
-            if (result == true)
-            {
-                selectedExcelPath = dialog.FileName;
-                TextBox_ExcelPath.Text = selectedExcelPath;
+        private void ClearPreview()
+        {
+            Tabs.SelectedIndex = 0;
+            SampleTab.IsEnabled = MapTab.IsEnabled = false;
+            Sample.ItemsSource = Mappings.ItemsSource = null;
+            preview = null;
+            snapshot?.Table.Dispose();
+            snapshot = null;
+            UpdateState();
+        }
 
-                if (string.IsNullOrWhiteSpace(TextBox_TargetTable.Text))
+        private void InputChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsInitialized) return;
+            ClearPreview();
+            Status.Text = "Preview the selected worksheet before importing.";
+        }
+
+        private void SampleColumn(object sender, DataGridAutoGeneratingColumnEventArgs e)
+        {
+            if (preview?.Sample.Columns.Contains(e.PropertyName) == true)
+                e.Column.Header = preview.Sample.Columns[e.PropertyName].Caption;
+        }
+
+        private void TableChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsInitialized) return;
+            if (Mode.SelectedIndex == (int)TransferMode.Replace) Mode.SelectedIndex = 0;
+            UpdateState();
+        }
+        private void ModeChanged(object sender, RoutedEventArgs e) => UpdateState();
+
+        private async Task RunAsync(Func<CancellationToken, IProgress<string>, Task> work)
+        {
+            if (disposed || operation != null) return;
+            using (var running = new CancellationTokenSource())
+            {
+                operation = running;
+                UpdateState();
+                IProgress<string> progress = new Progress<string>(message =>
                 {
-                    TextBox_TargetTable.Text = Path.GetFileNameWithoutExtension(selectedExcelPath);
+                    if (!disposed && operation == running && !running.IsCancellationRequested) Status.Text = message;
+                });
+                try { await work(running.Token, progress); }
+                catch (OperationCanceledException) { Status.Text = "Operation cancelled."; }
+                catch (Exception ex) { Status.Text = ex.Message; }
+                finally
+                {
+                    operation = null;
+                    if (disposed) snapshot?.Table.Dispose();
+                    else UpdateState();
                 }
-
-                UpdateStatus($"Loaded {Path.GetFileName(selectedExcelPath)}. Select the target database.");
-                UpdateImportButtonState();
             }
         }
 
-        private void ButtonSelectTarget_OnClick(object sender, RoutedEventArgs e)
+        private async void BrowseClick(object sender, RoutedEventArgs e)
         {
-            var connectionInfo = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
-            if (connectionInfo == null)
+            var dialog = new OpenFileDialog { Filter = "Excel workbook (*.xlsx)|*.xlsx|All files (*.*)|*.*", CheckFileExists = true };
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
+            string path = dialog.FileName;
+            await RunAsync(async (token, progress) =>
             {
-                MessageBox.Show("Please select a database in Object Explorer first.", "Data Import", MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            targetConnection = connectionInfo;
-            TextBox_Target.Text = targetConnection.DisplayName;
-
-            UpdateStatus($"Target ready: {targetConnection.DisplayName}.");
-            UpdateImportButtonState();
+                ClearPreview();
+                Sheet.ItemsSource = null;
+                Workbook.Text = path;
+                TableName.Text = "dbo.[" + Path.GetFileNameWithoutExtension(path).Replace("]", "]]") + "]";
+                Mode.SelectedIndex = 0;
+                Status.Text = "Reading worksheets...";
+                string[] sheets = await Task.Run(() =>
+                {
+                    using (var file = SpreadsheetDocument.Open(path, false))
+                    {
+                        var part = file.WorkbookPart;
+                        var all = part?.Workbook?.Sheets;
+                        if (all == null) throw new InvalidOperationException("The workbook has no worksheets.");
+                        return all.Elements<DocumentFormat.OpenXml.Spreadsheet.Sheet>()
+                            .Where(s => s.Id != null && part.GetPartById(s.Id.Value) is WorksheetPart)
+                            .Select(s => s.Name.Value).ToArray();
+                    }
+                }, token);
+                token.ThrowIfCancellationRequested();
+                if (sheets.Length == 0) throw new InvalidOperationException("The workbook has no worksheets.");
+                Sheet.ItemsSource = sheets;
+                Sheet.SelectedIndex = 0;
+                Status.Text = "Choose a worksheet and select Preview.";
+            });
         }
 
-        private async void ButtonImport_OnClick(object sender, RoutedEventArgs e)
+        private async void PreviewClick(object sender, RoutedEventArgs e)
         {
-            if (!EnsureSelections())
+            string path = Workbook.Text;
+            string sheet = Sheet.SelectedItem as string;
+            bool headers = Headers.IsChecked == true;
+            await RunAsync(async (token, progress) =>
             {
-                return;
-            }
+                ClearPreview();
+                Status.Text = "Reading worksheet and inferring SQL types...";
+                var data = await Task.Run(() => ExcelImport.ReadWorksheet(path, sheet, headers), token);
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    using (var reader = data.Table.CreateDataReader())
+                        preview = await TransferEngine.PreviewAsync(reader, TransferProvider.SqlServer, token);
+                    for (int i = 0; i < data.Columns.Count; i++) preview.Columns[i].CreateType = data.Columns[i].SqlType;
+                    snapshot = data;
+                }
+                catch { data.Table.Dispose(); throw; }
+                Sample.ItemsSource = preview.Sample.DefaultView;
+                Mappings.ItemsSource = preview.Columns;
+                SampleTab.IsEnabled = MapTab.IsEnabled = true;
+                Tabs.SelectedItem = SampleTab;
+                Status.Text = $"{data.WorksheetName}  /  {data.Table.Rows.Count:N0} rows  /  {data.Columns.Count:N0} columns. Review mappings and select a target.";
+            });
+        }
 
-            string worksheet = string.IsNullOrWhiteSpace(TextBox_Worksheet.Text) ? null : TextBox_Worksheet.Text.Trim();
-            bool firstRowHeaders = CheckBox_FirstRowHeaders.IsChecked == true;
-            bool createTable = CheckBox_CreateTable.IsChecked == true;
-            bool truncateTable = CheckBox_Truncate.IsChecked == true;
-            string destinationTable = TextBox_TargetTable.Text.Trim();
-            var connectionInfo = targetConnection;
-
-            SetBusyState(true);
-
+        private void SelectClick(object sender, RoutedEventArgs e)
+        {
             try
             {
-                await PerformImportAsync(worksheet, firstRowHeaders, createTable, truncateTable, destinationTable, connectionInfo);
+                target = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
+                Destination.Text = target?.DisplayName ?? "Choose a SQL Server database";
+                Mode.SelectedIndex = 0;
+                Status.Text = target == null ? "Select a database in Object Explorer." : "Target set to " + target.DisplayName;
             }
-            catch (Exception ex)
+            catch (Exception ex) { target = null; Destination.Text = "Choose a SQL Server database"; Status.Text = ex.Message; }
+            UpdateState();
+        }
+
+        private async void ImportClick(object sender, RoutedEventArgs e)
+        {
+            Mappings.CommitEdit(DataGridEditingUnit.Cell, true);
+            Mappings.CommitEdit(DataGridEditingUnit.Row, true);
+            await RunAsync(async (token, progress) =>
             {
-                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                MessageBox.Show($"Import failed: {ex.Message}", "Data Import", MessageBoxButton.OK, MessageBoxImage.Error);
-                UpdateStatus("Import failed. Review the error and try again.");
-            }
-            finally
-            {
-                await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-                SetBusyState(false);
-            }
-        }
-
-        private bool EnsureSelections()
-        {
-            if (string.IsNullOrWhiteSpace(selectedExcelPath))
-            {
-                MessageBox.Show("Select an Excel workbook first.", "Data Import", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-
-            if (targetConnection == null)
-            {
-                MessageBox.Show("Select a target database from Object Explorer.", "Data Import", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-
-            if (string.IsNullOrWhiteSpace(TextBox_TargetTable.Text))
-            {
-                MessageBox.Show("Provide a destination table name.", "Data Import", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-
-            return true;
-        }
-
-        private void ButtonClear_OnClick(object sender, RoutedEventArgs e)
-        {
-            selectedExcelPath = null;
-            targetConnection = null;
-            TextBox_ExcelPath.Text = string.Empty;
-            TextBox_Worksheet.Text = string.Empty;
-            TextBox_Target.Text = string.Empty;
-            TextBox_TargetTable.Text = string.Empty;
-            CheckBox_CreateTable.IsChecked = true;
-            CheckBox_Truncate.IsChecked = false;
-            CheckBox_FirstRowHeaders.IsChecked = true;
-
-            UpdateStatus("Choose an Excel file to get started.");
-            UpdateImportButtonState();
-        }
-
-        private void TextBox_TargetTable_OnTextChanged(object sender, TextChangedEventArgs e)
-        {
-            UpdateImportButtonState();
-        }
-
-        private void UpdateImportButtonState()
-        {
-            Button_Import.IsEnabled =
-                !isImporting &&
-                !string.IsNullOrWhiteSpace(selectedExcelPath) &&
-                targetConnection != null &&
-                !string.IsNullOrWhiteSpace(TextBox_TargetTable.Text);
-        }
-
-        private void UpdateStatus(string message)
-        {
-            TextBlock_Status.Text = message;
-        }
-
-        private void SetBusyState(bool importing)
-        {
-            isImporting = importing;
-
-            Button_Browse.IsEnabled = !importing;
-            Button_SelectTarget.IsEnabled = !importing;
-            Button_Clear.IsEnabled = !importing;
-            TextBox_Worksheet.IsEnabled = !importing;
-            TextBox_TargetTable.IsEnabled = !importing;
-            CheckBox_CreateTable.IsEnabled = !importing;
-            CheckBox_Truncate.IsEnabled = !importing;
-            CheckBox_FirstRowHeaders.IsEnabled = !importing;
-
-            UpdateImportButtonState();
-        }
-
-        private async Task PerformImportAsync(string worksheet, bool firstRowHeaders, bool createTable, bool truncateTable, string destinationTable, ScriptFactoryAccess.ConnectionInfo connectionInfo)
-        {
-            await UpdateStatusAsync("Reading Excel file...");
-
-            ExcelImport.WorksheetData worksheetData = await Task.Run(() =>
-                ExcelImport.ReadWorksheet(selectedExcelPath, worksheet, firstRowHeaders));
-
-            await UpdateStatusAsync($"Loaded '{worksheetData.WorksheetName}' with {worksheetData.Table.Rows.Count:#,0} rows. Preparing destination table...");
-
-            await ImportIntoSqlAsync(worksheetData, destinationTable, createTable, truncateTable, connectionInfo);
-
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            UpdateStatus($"Imported {worksheetData.Table.Rows.Count:#,0} rows into {destinationTable} on {connectionInfo.DisplayName}.");
-            MessageBox.Show(
-                $"Successfully imported {worksheetData.Table.Rows.Count:#,0} rows from {Path.GetFileName(selectedExcelPath)} into {connectionInfo.DisplayName} ({destinationTable}).",
-                "Data Import",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-        }
-
-        private async Task ImportIntoSqlAsync(ExcelImport.WorksheetData worksheetData, string destinationTable, bool createTable, bool truncateTable, ScriptFactoryAccess.ConnectionInfo connectionInfo)
-        {
-            string quotedTableName = SqlIdentifierHelper.QuoteQualifiedName(destinationTable);
-            string tableLiteral = EscapeForSqlLiteral(quotedTableName);
-
-            using (SqlConnection connection = new SqlConnection(connectionInfo.FullConnectionString))
-            {
-                await connection.OpenAsync();
-
-                await UpdateStatusAsync("Ensuring destination table exists...");
-
-                if (createTable)
+                var destination = new TransferTarget
                 {
-                    string createScript = BuildCreateTableScript(tableLiteral, quotedTableName, worksheetData.Columns);
-                    using (SqlCommand command = new SqlCommand(createScript, connection))
-                    {
-                        await command.ExecuteNonQueryAsync();
-                    }
-                }
-                else
+                    Provider = TransferProvider.SqlServer, ConnectionString = target.FullConnectionString, Label = target.DisplayName,
+                    Mode = (TransferMode)Mode.SelectedIndex, CreateMissing = CreateMissing.IsChecked == true, Options = SqlBulkCopyOptions.TableLock
+                };
+                destination.SetTable(TableName.Text);
+                TransferEngine.ValidateMapping(destination, preview.Columns);
+                bool replace = destination.Mode == TransferMode.Replace;
+                bool schema = destination.Mode == TransferMode.SchemaOnly;
+                string message = schema ? "Create a new table without copying rows?" : replace ?
+                    $"Truncate the destination, reset identity values and import {snapshot.Table.Rows.Count:N0} worksheet rows?" :
+                    $"Append {snapshot.Table.Rows.Count:N0} worksheet rows?";
+                if (MessageBox.Show(Window.GetWindow(this), message + "\n\n" + Path.GetFileName(Workbook.Text) + " / " + snapshot.WorksheetName +
+                    "\n" + destination.Display, "Confirm import", MessageBoxButton.YesNo, replace ? MessageBoxImage.Warning : MessageBoxImage.Question,
+                    MessageBoxResult.No) != MessageBoxResult.Yes) return;
+                using (var reader = snapshot.Table.CreateDataReader())
                 {
-                    string existsScript =
-                        $"IF OBJECT_ID(N'{tableLiteral}', 'U') IS NULL BEGIN THROW 50000, 'Destination table was not found.', 1; END";
-
-                    using (SqlCommand command = new SqlCommand(existsScript, connection))
-                    {
-                        await command.ExecuteNonQueryAsync();
-                    }
+                    long count = await Task.Run(() => TransferEngine.WriteAsync(destination, reader, preview.Columns, progress, token), token);
+                    Status.Text = (schema ? "Created " : $"Imported {count:N0} rows into ") + destination.Display + ".";
                 }
-
-                if (truncateTable)
-                {
-                    await UpdateStatusAsync("Truncating destination table...");
-                    using (SqlCommand command = new SqlCommand($"TRUNCATE TABLE {quotedTableName};", connection))
-                    {
-                        await command.ExecuteNonQueryAsync();
-                    }
-                }
-
-                await UpdateStatusAsync("Copying rows into SQL Server...");
-
-                using (SqlBulkCopy bulkCopy = new SqlBulkCopy(connection, SqlBulkCopyOptions.TableLock, null))
-                {
-                    bulkCopy.DestinationTableName = quotedTableName;
-                    bulkCopy.BatchSize = 5000;
-                    bulkCopy.BulkCopyTimeout = 0;
-
-                    foreach (ExcelImport.ExcelColumnMetadata column in worksheetData.Columns)
-                    {
-                        bulkCopy.ColumnMappings.Add(column.Name, column.Name);
-                    }
-
-                    await bulkCopy.WriteToServerAsync(worksheetData.Table);
-                }
-            }
+            });
         }
 
-        private static string BuildCreateTableScript(string tableLiteral, string quotedTableName, IReadOnlyList<ExcelImport.ExcelColumnMetadata> columns)
+        private void ResetClick(object sender, RoutedEventArgs e)
         {
-            string columnDefinitions = string.Join(
-                ",\n        ",
-                columns.Select(column => $"{SqlIdentifierHelper.QuoteIdentifier(column.Name)} {column.SqlType} NULL"));
-
-            return
-                $"IF OBJECT_ID(N'{tableLiteral}', 'U') IS NULL\n" +
-                "BEGIN\n" +
-                $"    CREATE TABLE {quotedTableName} (\n" +
-                $"        {columnDefinitions}\n" +
-                "    );\n" +
-                "END";
+            ClearPreview();
+            Sheet.ItemsSource = null;
+            target = null;
+            Workbook.Clear();
+            TableName.Clear();
+            Destination.Text = "Choose a SQL Server database";
+            Headers.IsChecked = CreateMissing.IsChecked = true;
+            Mode.SelectedIndex = 0;
+            Status.Text = "Choose an Excel workbook.";
+            UpdateState();
         }
 
-        private static string EscapeForSqlLiteral(string value)
+        private void CancelClick(object sender, RoutedEventArgs e)
         {
-            return string.IsNullOrEmpty(value) ? string.Empty : value.Replace("'", "''");
+            CancelButton.IsEnabled = false;
+            Status.Text = "Cancelling after the current read...";
+            operation?.Cancel();
         }
 
-        private async Task UpdateStatusAsync(string message)
+        public void Dispose()
         {
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
-            UpdateStatus(message);
-        }
-
-        private static class SqlIdentifierHelper
-        {
-            public static string QuoteQualifiedName(string input)
-            {
-                var parts = GetNameParts(input);
-                if (parts.Count == 0)
-                {
-                    throw new InvalidOperationException("Destination table name is invalid.");
-                }
-
-                return string.Join(".", parts.Select(QuoteIdentifier));
-            }
-
-            public static string QuoteIdentifier(string identifier)
-            {
-                if (string.IsNullOrWhiteSpace(identifier))
-                {
-                    throw new InvalidOperationException("Column names cannot be empty.");
-                }
-
-                string sanitized = identifier.Replace("]", "]]");
-                return $"[{sanitized}]";
-            }
-
-            private static List<string> GetNameParts(string input)
-            {
-                var parts = new List<string>();
-                if (string.IsNullOrWhiteSpace(input))
-                {
-                    return parts;
-                }
-
-                StringBuilder current = new StringBuilder();
-                bool insideBrackets = false;
-
-                foreach (char ch in input)
-                {
-                    if (ch == '[')
-                    {
-                        insideBrackets = true;
-                        continue;
-                    }
-
-                    if (ch == ']')
-                    {
-                        insideBrackets = false;
-                        continue;
-                    }
-
-                    if (ch == '.' && !insideBrackets)
-                    {
-                        AddPart(current, parts);
-                        continue;
-                    }
-
-                    current.Append(ch);
-                }
-
-                AddPart(current, parts);
-
-                if (parts.Count == 0)
-                {
-                    parts.Add(input.Trim());
-                }
-
-                return parts;
-            }
-
-            private static void AddPart(StringBuilder builder, List<string> parts)
-            {
-                if (builder.Length == 0)
-                {
-                    return;
-                }
-
-                string value = builder.ToString().Trim();
-                builder.Clear();
-
-                if (!string.IsNullOrWhiteSpace(value))
-                {
-                    parts.Add(value);
-                }
-            }
+            if (disposed) return;
+            disposed = true;
+            operation?.Cancel();
+            if (operation == null) snapshot?.Table.Dispose();
+            theme.Dispose();
         }
     }
 }
