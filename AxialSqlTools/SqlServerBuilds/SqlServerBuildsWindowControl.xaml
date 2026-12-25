@@ -18,35 +18,59 @@
         </ResourceDictionary>
     </UserControl.Resources>
 
-    <Grid Background="{DynamicResource AxialThemeBackgroundBrush}" Margin="10">
+    <Grid Margin="10">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <WrapPanel Margin="0,0,0,8">
-            <TextBlock Text="SQL Server Builds" FontSize="18" FontWeight="SemiBold" Margin="0,0,16,0" VerticalAlignment="Center"/>
-            <Button x:Name="RefreshButton" Content="Refresh" Click="Refresh_Click" Margin="0,0,8,0"/>
-            <Button x:Name="OpenWorkbookButton" Content="Open .xlsx..." Click="OpenWorkbook_Click" Margin="0,0,16,0"/>
+            <TextBlock Text="SQL Server Builds" FontSize="16" FontWeight="SemiBold" Margin="0,0,16,0" VerticalAlignment="Center"/>
+            <Button x:Name="RefreshButton" Content="Refresh" Click="Refresh_Click" Margin="0,0,6,0"/>
+            <Button x:Name="OpenWorkbookButton" Content="Open workbook..." Click="OpenWorkbook_Click" Margin="0,0,14,0"/>
             <TextBlock VerticalAlignment="Center">
-                <Hyperlink Click="HyperlinkDataSource_Click"><Run Text="Microsoft source"/></Hyperlink>
-                <Run Text=" | "/>
-                <Hyperlink x:Name="CopySqlLink" Click="HyperlinkCopyAsTSQL_Click"><Run Text="Copy as TSQL"/></Hyperlink>
+                <Hyperlink Click="HyperlinkDataSource_Click">Microsoft source</Hyperlink>
+                <Run Text="  |  "/>
+                <Hyperlink x:Name="CopySqlLink" Click="HyperlinkCopyAsTSQL_Click">Copy all as T-SQL</Hyperlink>
             </TextBlock>
         </WrapPanel>
-        <Border Grid.Row="1" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Padding="10" Margin="0,0,0,8">
-            <StackPanel>
-                <TextBlock x:Name="StatusText" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                <TextBlock x:Name="SourceText" TextWrapping="Wrap" Margin="0,5,0,0"/>
-                <ProgressBar x:Name="LoadingProgress" Height="4" IsIndeterminate="True" Visibility="Collapsed" Margin="0,8,0,0"/>
-            </StackPanel>
-        </Border>
-        <Expander x:Name="Diagnostics" Grid.Row="2" Header="Load and parsing details" Visibility="Collapsed" Margin="0,0,0,8">
-            <TextBox x:Name="DiagnosticText" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="180" VerticalScrollBarVisibility="Auto"/>
+        <WrapPanel Grid.Row="1" Margin="0,0,0,7">
+            <Label Target="{Binding ElementName=Versions}" Content="_Version"/>
+            <ComboBox x:Name="Versions" Width="140" SelectionChanged="VersionChanged" Margin="0,0,12,3"/>
+            <Label Target="{Binding ElementName=Search}" Content="_Build, KB or update"/>
+            <TextBox x:Name="Search" MinWidth="210" Padding="5,3" VerticalContentAlignment="Center" TextChanged="SearchChanged" Margin="0,0,6,3"/>
+            <Button Click="ClearClick" Content="Clear" Margin="0,0,12,3"/>
+            <TextBlock x:Name="CountText" VerticalAlignment="Center"/>
+        </WrapPanel>
+        <DataGrid Grid.Row="2" x:Name="BuildGrid" IsReadOnly="True" CanUserAddRows="False" HeadersVisibility="Column"
+                  AutoGenerateColumns="False" EnableRowVirtualization="True" SelectionMode="Extended"
+                  ClipboardCopyMode="IncludeHeader" AutomationProperties.Name="SQL Server releases">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Version" Binding="{Binding SqlVersion}" Width="85"/>
+                <DataGridTextColumn Header="Build" Binding="{Binding BuildNumber}" Width="135"/>
+                <DataGridTextColumn Header="KB number" Binding="{Binding KbNumber}" Width="105"/>
+                <DataGridTextColumn Header="Released" Binding="{Binding Released}" SortMemberPath="ReleaseDate" Width="112"/>
+                <DataGridTextColumn Header="Update" Binding="{Binding UpdateName}" Width="*" MinWidth="150"/>
+                <DataGridTemplateColumn Header="Article" Width="120">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal" IsEnabled="{Binding HasLink}">
+                                <Button Content="Open" Padding="6,1" Margin="2,1" Click="OpenArticle" ToolTip="{Binding Url}"/>
+                                <Button Content="Copy link" Padding="6,1" Margin="2,1" Click="CopyArticle" ToolTip="{Binding Url}"/>
+                            </StackPanel>
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+            </DataGrid.Columns>
+        </DataGrid>
+        <TextBlock Grid.Row="2" x:Name="EmptyText" TextWrapping="Wrap" IsHitTestVisible="False"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,30,8,4"/>
+        <StackPanel Grid.Row="3" Margin="0,6,0,0">
+            <ProgressBar x:Name="LoadingProgress" Height="4" IsIndeterminate="True" Visibility="Collapsed"/>
+            <TextBlock x:Name="StatusText" TextWrapping="Wrap"/>
+            <TextBlock x:Name="SourceText" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </StackPanel>
+        <Expander x:Name="Diagnostics" Grid.Row="4" Header="Load and parsing details" Visibility="Collapsed">
+            <TextBox x:Name="DiagnosticText" IsReadOnly="True" TextWrapping="Wrap" MaxHeight="160" VerticalScrollBarVisibility="Auto"/>
         </Expander>
-        <TextBlock Panel.ZIndex="1" x:Name="EmptyText" Grid.Row="3" Text="No builds to display. Retry the download or open a readable .xlsx workbook." TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        <TreeView x:Name="sqlVersionTreeView" Grid.Row="3" Margin="0"
-                  Background="{DynamicResource AxialThemeBackgroundBrush}"
-                  Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                  BorderBrush="{DynamicResource AxialThemeBorderBrush}">
-        </TreeView>
     </Grid>
 </UserControl>
