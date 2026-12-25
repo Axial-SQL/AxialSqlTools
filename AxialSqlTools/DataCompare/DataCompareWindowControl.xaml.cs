@@ -281,13 +281,41 @@ namespace AxialSqlTools.DataCompare
         private void PreviousClick(object sender, RoutedEventArgs e) { if (page > 0) page--; ShowPage(); }
         private void NextClick(object sender, RoutedEventArgs e) { page++; ShowPage(); }
 
+        private void PageNumberKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            GoClick(sender, e);
+        }
+
+        private void GoClick(object sender, RoutedEventArgs e)
+        {
+            if (result == null || operation != null) return;
+            long last = PageTotal();
+            if (!long.TryParse(PageNumber.Text, NumberStyles.Integer | NumberStyles.AllowThousands,
+                CultureInfo.CurrentCulture, out var number) || number < 1 || number > last)
+            {
+                PageLabel.Text = "Enter a page from 1 to " + last.ToString("N0") + ".";
+                PageNumber.Focus();
+                PageNumber.SelectAll();
+                return;
+            }
+            page = number - 1;
+            ShowPage();
+        }
+
+        private long PageTotal() => Math.Max(1, (result.Count(CurrentKind) + PageSize - 1) / PageSize);
+
         private void ShowPage()
         {
             if (result == null) return;
-            long pages = Math.Max(1, (result.Count(CurrentKind) + PageSize - 1) / PageSize);
+            long pages = PageTotal();
             page = Math.Max(0, Math.Min(page, pages - 1));
             RowsGrid.ItemsSource = result.Read(CurrentKind, page * PageSize, PageSize).Select(r => new RowView(result, r, () => { InvalidateScript(); UpdateSummary(); })).ToList();
             long count = result.Count(CurrentKind);
+            PageNumber.Text = (page + 1).ToString();
+            PageCount.Text = "of " + pages.ToString("N0");
+            PageNumber.IsEnabled = GoButton.IsEnabled = pages > 1;
             PageLabel.Text = count == 0 ? "0 rows" : "Rows " + (page * PageSize + 1).ToString("N0") + "-" +
                 Math.Min((page + 1) * PageSize, count).ToString("N0") + " of " + count.ToString("N0");
             ResultsEmptyText.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -299,7 +327,11 @@ namespace AxialSqlTools.DataCompare
                 CurrentKind == DifferenceKind.Identical ? "These rows match using the selected comparison options and need no synchronization." :
                 "Selected rows will UPDATE target values. Double-click a column below to inspect its full source and target values.";
             PreviousButton.IsEnabled = page > 0; NextButton.IsEnabled = page + 1 < pages;
-            if (RowsGrid.Items.Count > 0) RowsGrid.SelectedIndex = 0;
+            if (RowsGrid.Items.Count > 0)
+            {
+                RowsGrid.SelectedIndex = 0;
+                RowsGrid.ScrollIntoView(RowsGrid.SelectedItem);
+            }
             else DetailsGrid.ItemsSource = null;
             UpdateSummary();
         }
@@ -321,19 +353,36 @@ namespace AxialSqlTools.DataCompare
         private void DetailDoubleClick(object sender, MouseButtonEventArgs e)
         {
             if (!(DetailsGrid.SelectedItem is ColumnView column)) return;
-            var panel = new Grid { Margin = new Thickness(12) };
+            var layout = new DockPanel { Margin = new Thickness(10) };
+            var linked = new CheckBox { Content = "Scroll both values together", IsChecked = true, Margin = new Thickness(5) };
+            DockPanel.SetDock(linked, Dock.Top);
+            layout.Children.Add(linked);
+            var panel = new Grid();
+            layout.Children.Add(panel);
+            var editors = new TextBox[2];
             panel.ColumnDefinitions.Add(new ColumnDefinition()); panel.ColumnDefinitions.Add(new ColumnDefinition());
             for (int i = 0; i < 2; i++)
             {
                 var group = new GroupBox { Header = i == 0 ? "Source" : "Target", Margin = new Thickness(4) };
                 bool exists = i == 0 ? column.HasSource : column.HasTarget;
                 object value = i == 0 ? column.SourceValue : column.TargetValue;
-                group.Content = new TextBox { Text = exists ? ValueCodec.Display(value, int.MaxValue) : "<no row>", IsReadOnly = true,
+                group.Content = editors[i] = new TextBox { Text = exists ? ValueCodec.Display(value, int.MaxValue) : "<no row>", IsReadOnly = true,
                     FontFamily = new System.Windows.Media.FontFamily("Consolas"), AcceptsReturn = true,
                     HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
                 Grid.SetColumn(group, i); panel.Children.Add(group);
             }
-            var window = new Microsoft.VisualStudio.PlatformUI.DialogWindow { Title = column.Name, Owner = Window.GetWindow(this), Width = 1000, Height = 600, Content = panel,
+            foreach (var editor in editors)
+            {
+                var other = editor == editors[0] ? editors[1] : editors[0];
+                // Ignore the programmatic scroll on the other side, including clamping of shorter text.
+                editor.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((s, args) =>
+                {
+                    if (linked.IsChecked != true || !(editor.IsKeyboardFocusWithin || editor.IsMouseOver)) return;
+                    if (args.VerticalChange != 0) other.ScrollToVerticalOffset(args.VerticalOffset);
+                    if (args.HorizontalChange != 0) other.ScrollToHorizontalOffset(args.HorizontalOffset);
+                }));
+            }
+            var window = new Microsoft.VisualStudio.PlatformUI.DialogWindow { Title = column.Name, Owner = Window.GetWindow(this), Width = 1000, Height = 600, Content = layout,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner };
             window.SetResourceReference(Control.BackgroundProperty, "AxialThemeBackgroundBrush");
             window.SetResourceReference(Control.ForegroundProperty, "AxialThemeForegroundBrush");
