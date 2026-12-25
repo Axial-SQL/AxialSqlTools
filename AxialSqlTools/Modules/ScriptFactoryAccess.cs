@@ -1,6 +1,8 @@
 ﻿using Microsoft.SqlServer.Management.Smo;
 using Microsoft.SqlServer.Management.Smo.RegSvrEnum;
 using Microsoft.SqlServer.Management.UI.VSIntegration;
+using Microsoft.SqlServer.Management.UI.VSIntegration.Editors;
+using Microsoft.SqlServer.Management.UI.ConnectionDlg;
 using Microsoft.SqlServer.Management.UI.VSIntegration.ObjectExplorer;
 using Microsoft.SqlServer.Management.Common;
 using System;
@@ -25,6 +27,7 @@ namespace AxialSqlTools
             public string Database { get; set; }            
             public string ServerName { get; set; }            
             public UIConnectionInfo ActiveConnectionInfo { get; set; }
+            internal SqlConnectionInfo ExplorerSnapshot { get; set; }
 
             public string DisplayName
             {
@@ -47,6 +50,9 @@ namespace AxialSqlTools
         }
 
         public static ConnectionInfo GetCurrentConnectionInfoFromObjectExplorer(bool inMaster = false)
+            => GetCurrentConnectionInfoFromObjectExplorer(inMaster, captureForJobs: false);
+
+        internal static ConnectionInfo GetCurrentConnectionInfoFromObjectExplorer(bool inMaster, bool captureForJobs)
         {
 
             var oeService = (IObjectExplorerService)ServiceCache.ServiceProvider.GetService(typeof(IObjectExplorerService));
@@ -93,6 +99,8 @@ namespace AxialSqlTools
             ci.FullConnectionString = builder.ToString();
             ci.Database = databaseName;
             ci.ServerName = builder.DataSource;
+            if (captureForJobs && objectExplorerConnection is SqlConnectionInfo original)
+                ci.ExplorerSnapshot = original.Copy();
 
             return ci;
         }
@@ -392,5 +400,35 @@ namespace AxialSqlTools
             return connectionInfo;
         }
 
+    }
+
+    internal static class NewQueryEditor
+    {
+        // History has no credentials, so let SSMS open a normal new query for it.
+        // Quick Search must instead use and verify the captured result connection.
+        internal static void Open(string text, SqlConnectionStringBuilder target = null)
+        {
+            ThreadHelper.ThrowIfNotOnUIThread();
+            var dte = ServiceCache.ExtensibilityModel.Application;
+            var before = dte.ActiveDocument;
+            if (target == null) ServiceCache.ScriptFactory.CreateNewBlankScript(ScriptType.Sql);
+            else
+            {
+                var connection = UIConnectionInfoUtil.GetUIConnectionInfoFromConnectionString(target.ConnectionString, new SqlServerType());
+                if (connection == null || !string.Equals(connection.ServerName, target.DataSource, StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("SSMS could not resolve the search connection.");
+                UIConnectionInfoUtil.SetDatabaseName(connection, target.InitialCatalog);
+                ServiceCache.ScriptFactory.CreateNewBlankScript(ScriptType.Sql, connection, null);
+                var actual = ScriptFactoryAccess.GetCurrentConnectionInfo();
+                if (!QuickSearchNavigationTarget.IsExpectedEditor(target, actual?.ServerName, actual?.Database))
+                    throw new InvalidOperationException("SSMS opened a different connection. No SQL was inserted.");
+            }
+
+            var editor = dte.ActiveDocument;
+            if (editor == null || editor == before || !(editor.Object("TextDocument") is EnvDTE.TextDocument document)
+                || !document.StartPoint.AtEndOfDocument)
+                throw new InvalidOperationException("SSMS did not open a new blank query. No SQL was inserted.");
+            document.EndPoint.CreateEditPoint().Insert(text);
+        }
     }
 }

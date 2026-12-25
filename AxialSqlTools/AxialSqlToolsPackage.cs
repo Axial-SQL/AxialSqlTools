@@ -72,6 +72,7 @@ namespace AxialSqlTools
         private DistributedAgDashboardCommand _distributedAgDashboardCommand;
         private Task _sqlBuildsStartupTask;
         private JobQuickView.JobQuickViewCommand _jobQuickViewCommand;
+        internal JobQuickView.JobQuickViewCommand QuickManage => _jobQuickViewCommand;
 
         public Task RefreshSqlServerBuildsAsync(string localFile = null)
         {
