@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <Compile Include="../../AxialSqlTools/SyncToGitHub/SyncPlan.cs" />
+    <Compile Include="../../AxialSqlTools/SyncToGitHub/ProfileStore.cs" />
+    <Compile Include="../../AxialSqlTools/StatisticsSummary/StatisticsSummary.cs" />
+    <Compile Include="../../AxialSqlTools/StatisticsSummary/StatisticsSummaryViewModel.cs" />
+    <Compile Include="../../AxialSqlTools/StatisticsSummary/StatisticsSummaryStore.cs" />
+    <Compile Include="../../AxialSqlTools/Modules/SQLBuildsModels.cs" />
+  </ItemGroup>
+</Project>
