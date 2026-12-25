@@ -149,6 +149,7 @@
     </Compile>
     <Compile Include="QuickSearch\TextMarkerService.cs" />
     <Compile Include="QuickSearch\QuickSearchNavigationTarget.cs" />
+    <Compile Include="SyncToGitHub\SyncPlan.cs" />
     <Compile Include="SyncToGitHub\DatabaseScripterToolWindow.cs" />
     <Compile Include="SyncToGitHub\DatabaseScripterToolWindowCommand.cs" />
     <Compile Include="SyncToGitHub\DatabaseScripterToolWindowControl.xaml.cs">
