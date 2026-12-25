@@ -76,6 +76,8 @@ The extension includes a query library compiled over time with ideas and best pr
 
 ## Installation
 
+**Release signing.** I sign the official VSIX package and the included `AxialSqlTools.dll` with my personal [Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/overview) profile. The publisher name is **Alexey Bochkov**.
+
 To install the add-in, choose one of the following options:
 
 1. **Compile from Source:** If you prefer to compile the tool from source code, please ensure you are using Visual Studio 2026 for compatibility. The build process will automatically copy all necessary files into the SSMS extension folder, and you will be ready to use it.
