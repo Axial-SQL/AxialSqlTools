@@ -1,11 +1,7 @@
-﻿<UserControl x:Class="AxialSqlTools.QuickSearchWindowControl"
+<UserControl x:Class="AxialSqlTools.QuickSearchWindowControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
-             mc:Ignorable="d"
-             Name="QuickSearchControl"
              Background="{DynamicResource AxialThemeBackgroundBrush}"
              Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <UserControl.Resources>
@@ -15,126 +11,79 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-
-    <Grid Background="{DynamicResource AxialThemeBackgroundBrush}">
-
+    <Grid Margin="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="3*" MinHeight="64"/>
+            <RowDefinition Height="5"/>
+            <RowDefinition Height="2*" MinHeight="40"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-
-        <StackPanel Grid.Row="0" Orientation="Horizontal" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-            <TextBlock Margin="5" HorizontalAlignment="Center" VerticalAlignment="Center" FontWeight="Bold" 
-                       FontSize="18">Search for Object Definitions Across Multiple Databases</TextBlock>
-            <TextBlock Margin="10" HorizontalAlignment="Left" VerticalAlignment="Center">
-                <Run Text="Feature description in"/>
-                <Run Text=" "/>
-                <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Quick-Search"
-                           RequestNavigate="WikiLink_RequestNavigate">
-                    <Run Text="Wiki"/>
-                </Hyperlink>
+        <DockPanel Margin="0,0,0,6">
+            <Button x:Name="Button_SelectConnection" Content="Use Object Explorer selection" Click="Button_SelectConnection_Click"
+                    ToolTip="Select a server or database in Object Explorer, then use it here."/>
+            <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0">
+                <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Quick-Search" RequestNavigate="WikiLink_RequestNavigate">Help</Hyperlink>
             </TextBlock>
-        </StackPanel>
-
-        <Grid Grid.Row="1" Margin="5">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>       
-        
-            <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="4,4,0,8">
-            
-                <Button x:Name="Button_SelectConnection" Height="30"
-                        Width="220"
-                        Content="Select Target from Object Explorer"
-                        FontWeight="Bold"
-                        Click="Button_SelectConnection_Click" />
-                <Label x:Name="Label_ConnectionDescription" Margin="8,0,0,0" VerticalAlignment="Center" Content="No connection selected"/>
-            </StackPanel>
-
-            <Grid Grid.Row="1" x:Name="SearchInputsGrid" Margin="0,0,0,8" IsEnabled="False">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="2*"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <Label Grid.Column="0" Content="Search for:" VerticalAlignment="Center"/>
-                <TextBox Grid.Column="1" x:Name="TextBox_SearchText" Margin="6,0,12,0" Height="24" VerticalContentAlignment="Center" KeyDown="TextBox_SearchText_KeyDown"/>
-                <CheckBox Grid.Column="2" x:Name="CheckBox_AllDatabases" Content="All user databases on the server" VerticalAlignment="Center" Margin="0,0,12,0" IsChecked="True"/>
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                    <CheckBox x:Name="CheckBox_WholeWord" Content="Match whole words only" Margin="0,0,12,0" Checked="CheckBox_WholeWord_Checked"/>
-                    <CheckBox x:Name="CheckBox_UseWildcards" Content="Use wildcards" Checked="CheckBox_UseWildcards_Checked" />
-                </StackPanel>
-                <Button Grid.Column="4" x:Name="Button_Search" Content="Search" Width="90" Height="28" Click="Button_Search_Click" Style="{DynamicResource AxialPrimaryButtonStyle}"/>
-            </Grid>
-
-            <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
-                <Label Content="Object types:" VerticalAlignment="Center"/>
-                <CheckBox x:Name="CheckBox_StoredProcedures" Content="Stored Procedures" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                <CheckBox x:Name="CheckBox_Views" Content="Views" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                <CheckBox x:Name="CheckBox_Functions" Content="Functions" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                <CheckBox x:Name="CheckBox_Tables" Content="Tables" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                <CheckBox x:Name="CheckBox_AgentJobSteps" Content="SQL Agent Jobs" IsChecked="True" Margin="8,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-
-            <DataGrid Grid.Row="3"
-                      x:Name="DataGrid_SearchResults"
-                      Style="{DynamicResource AxialThemedDataGridStyle}"
-                      AutoGenerateColumns="False"
-                      IsReadOnly="True"
-                      SelectionMode="Single"
-                      SelectionChanged="DataGrid_SearchResults_SelectionChanged">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Database" Binding="{Binding DatabaseName}" Width="130"/>
-                    <DataGridTextColumn Header="Type" Binding="{Binding ObjectType}" Width="140"/>
-                    <DataGridTextColumn Header="Schema" Binding="{Binding SchemaName}" Width="120"/>
-                    <DataGridTextColumn Header="Object" Binding="{Binding ObjectName}" Width="200"/>
-                    <DataGridTextColumn Header="Location" Binding="{Binding MatchLocation}" Width="120"/>
-                    <DataGridTextColumn Header="Match Preview" Binding="{Binding MatchPreview}" Width="*" FontFamily="Cascadia Mono"/>
-                    <DataGridTemplateColumn Header="Object Explorer" Width="Auto">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <Button Content="Open in Object Explorer"
-                                        Click="Button_OpenInObjectExplorer_Click" Padding="8,2"
-                                        ToolTip="Select this object in Object Explorer. Column, parameter, and job step matches open their owning object."/>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="Script" Width="90">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <Button Content="Script" Click="Button_ScriptResult_Click" Padding="8,2"/>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                </DataGrid.Columns>
-            </DataGrid>
-
-            <avalonedit:TextEditor  Grid.Row="4"
-                x:Name="SqlEditor"
-                ShowLineNumbers="True"
-                FontFamily= "Consolas"
-                FontSize="13"
-                Background="{DynamicResource AxialThemeBackgroundBrush}"
-                Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                IsReadOnly="True" />
-
-            <StatusBar Grid.Row="5"
-                       Background="{DynamicResource AxialThemeBackgroundBrush}"
-                       Foreground="{DynamicResource AxialThemeForegroundBrush}">
-                <StatusBarItem>
-                    <TextBlock x:Name="TextBlock_ResultCount" FontWeight="Bold"/>
-                </StatusBarItem>
-                <StatusBarItem>
-                    <TextBlock x:Name="TextBlock_NavigationStatus"/>
-                </StatusBarItem>
-            </StatusBar>
+            <TextBlock Name="Target" Text="Choose a server or database to start" Margin="10,0,0,0" FontWeight="SemiBold"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </DockPanel>
+        <Grid Grid.Row="1" Name="SearchInputsGrid" IsEnabled="False">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="Button_Search" Content="Search" MinWidth="76" Margin="6,0,0,0"
+                        Click="Button_Search_Click" Style="{DynamicResource AxialPrimaryButtonStyle}"/>
+                <ComboBox DockPanel.Dock="Right" Name="MatchMode" SelectedIndex="0" MinWidth="100" Margin="6,0,0,0"
+                          AutomationProperties.Name="Match mode" ToolTip="SQL LIKE uses % for any sequence and _ for one character. Include % to search inside a definition.">
+                    <ComboBoxItem Content="Contains"/><ComboBoxItem Content="Whole word"/><ComboBoxItem Content="SQL LIKE"/>
+                </ComboBox>
+                <TextBox x:Name="TextBox_SearchText" VerticalContentAlignment="Center" KeyDown="TextBox_SearchText_KeyDown"
+                         AutomationProperties.Name="Search text" ToolTip="Search definitions, table and column names, parameters, and job steps. Press Enter to search."/>
+            </DockPanel>
+            <WrapPanel Grid.Row="1" Margin="0,6,0,2" Name="Scope">
+                <CheckBox x:Name="CheckBox_AllDatabases" Content="All databases" IsChecked="True" Margin="0,0,16,4"
+                          ToolTip="Search accessible online multi-user databases except tempdb. Clear to search only the selected database."/>
+                <CheckBox x:Name="CheckBox_StoredProcedures" Content="Procedures" IsChecked="True" Margin="0,0,12,4"/>
+                <CheckBox x:Name="CheckBox_Views" Content="Views" IsChecked="True" Margin="0,0,12,4"/>
+                <CheckBox x:Name="CheckBox_Functions" Content="Functions" IsChecked="True" Margin="0,0,12,4"/>
+                <CheckBox x:Name="CheckBox_Tables" Content="Tables" IsChecked="True" Margin="0,0,12,4"/>
+                <CheckBox x:Name="CheckBox_AgentJobSteps" Content="Agent jobs (msdb)" IsChecked="True" Margin="0,0,6,4"
+                          ToolTip="Also search SQL Agent job names, step names and commands in msdb."/>
+            </WrapPanel>
         </Grid>
+        <WrapPanel Grid.Row="2" Margin="0,0,0,5">
+            <TextBlock x:Name="TextBlock_ResultCount" FontWeight="SemiBold" Margin="0,0,10,0" VerticalAlignment="Center"/>
+            <Button Name="FailureDetails" Click="ShowFailures" Content="Skipped databases" Visibility="Collapsed" Margin="0,0,6,0"/>
+            <Button Name="Explore" Content="Open in Object Explorer" Click="Button_OpenInObjectExplorer_Click" IsEnabled="False" Margin="0,0,5,0"/>
+            <Button Name="Script" Content="Script" Click="Button_ScriptResult_Click" IsEnabled="False" Margin="0,0,5,0"/>
+            <Button Name="Manage" Content="Quick Manage" Click="ManageJob" Visibility="Collapsed" Margin="0,0,5,0"/>
+            <Button Name="Copy" Content="Copy source" Click="CopySource" IsEnabled="False"/>
+        </WrapPanel>
+        <DataGrid Grid.Row="3" x:Name="DataGrid_SearchResults" AutoGenerateColumns="False" IsReadOnly="True"
+                  SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column" CanUserAddRows="False"
+                  PreviewMouseRightButtonDown="SelectRow" SelectionChanged="DataGrid_SearchResults_SelectionChanged" AutomationProperties.Name="Search matches">
+            <DataGrid.ContextMenu>
+                <ContextMenu Opened="ResultMenuOpened">
+                    <MenuItem Name="ExploreItem" Header="Open in Object Explorer" Click="Button_OpenInObjectExplorer_Click"/>
+                    <MenuItem Name="ScriptItem" Header="Script" Click="Button_ScriptResult_Click"/>
+                    <MenuItem Name="ManageItem" Header="Quick Manage" Click="ManageJob"/>
+                    <Separator/>
+                    <MenuItem Name="CopyItem" Header="Copy source" Click="CopySource"/>
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Database" Binding="{Binding DatabaseName}" Width="1*" MinWidth="85"/>
+                <DataGridTextColumn Header="Object" Binding="{Binding QualifiedObject}" Width="1.6*" MinWidth="120"/>
+                <DataGridTextColumn Header="Type" Binding="{Binding ObjectType}" Width="1*" MinWidth="76"/>
+                <DataGridTextColumn Header="Match" Binding="{Binding MatchLocation}" Width="Auto"/>
+                <DataGridTextColumn Header="Preview" Binding="{Binding MatchPreview}" Width="3*" MinWidth="130" FontFamily="Consolas"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <GridSplitter Grid.Row="4" HorizontalAlignment="Stretch" ResizeDirection="Rows"/>
+        <avalonedit:TextEditor Grid.Row="5" x:Name="SqlEditor" IsReadOnly="True" Style="{StaticResource AxialSqlEditorStyle}"
+                               AutomationProperties.Name="Match source"/>
+        <TextBlock Grid.Row="6" x:Name="TextBlock_NavigationStatus" Margin="0,4,0,0" TextWrapping="Wrap"/>
     </Grid>
 </UserControl>

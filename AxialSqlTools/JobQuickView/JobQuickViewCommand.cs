@@ -195,7 +195,7 @@ namespace AxialSqlTools.JobQuickView
             catch (Exception ex) { ShowError(ex); }
         }
 
-        private void Open(JobQuickViewSelection selection)
+        internal void Open(JobQuickViewSelection selection)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             if (disposed || package.DisposalToken.IsCancellationRequested) return;

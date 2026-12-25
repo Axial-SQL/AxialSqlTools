@@ -5,12 +5,8 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         mc:Ignorable="d"
-        Title="Export Complete"
-        Height="170"
-        Width="420"
-        ResizeMode="NoResize"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
+        Title="Google Sheets export" Width="555" MinWidth="380" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResize"
         Background="{DynamicResource AxialThemeBackgroundBrush}"
         Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <platform:DialogWindow.Resources>
@@ -20,20 +16,21 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </platform:DialogWindow.Resources>
-    <Grid Margin="16">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-        </Grid.RowDefinitions>
-        <TextBlock Text="The data has been exported to Google Sheets." TextWrapping="Wrap" />
-        <TextBlock Grid.Row="1" Margin="0,12,0,0" TextWrapping="Wrap">
-            <Hyperlink x:Name="SpreadsheetLink" RequestNavigate="SpreadsheetLink_RequestNavigate">
-                <Run x:Name="SpreadsheetLinkText" />
-            </Hyperlink>
-        </TextBlock>
-        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Width="75" Click="OkButton_Click">OK</Button>
-        </StackPanel>
-    </Grid>
+    <StackPanel Margin="14">
+        <TextBlock Name="Summary" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
+        <ScrollViewer Margin="0,6,0,6" MaxHeight="120" VerticalScrollBarVisibility="Auto">
+            <TextBlock Name="Status" TextWrapping="Wrap"/>
+        </ScrollViewer>
+        <ProgressBar Name="Progress" Height="4" IsIndeterminate="True"
+                     Background="{DynamicResource AxialThemeSubtleBorderBrush}" Foreground="{DynamicResource AxialThemeAccentBrush}"/>
+        <TextBox Name="Destination" Margin="0,6,0,0" Padding="6,4" TextWrapping="Wrap" IsReadOnly="True"
+                 VerticalScrollBarVisibility="Auto" MaxHeight="95" AutomationProperties.Name="Export destination"/>
+        <WrapPanel HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Name="OpenResult" Content="Open" Style="{DynamicResource AxialPrimaryButtonStyle}"
+                    Padding="10,4" Click="OpenClick" Visibility="Collapsed" Margin="0,0,6,0"/>
+            <Button Name="CopyResult" Content="Copy link" Padding="10,4"
+                    Click="CopyClick" Visibility="Collapsed" Margin="0,0,6,0"/>
+            <Button Name="CloseButton" Content="Cancel" MinWidth="74" Padding="10,4" Click="CloseClick"/>
+        </WrapPanel>
+    </StackPanel>
 </platform:DialogWindow>

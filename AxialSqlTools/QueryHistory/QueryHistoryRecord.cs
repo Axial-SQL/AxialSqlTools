@@ -5,6 +5,8 @@ namespace AxialSqlTools
     public class QueryHistoryRecord
     {
         public int Id { get; set; }
+        internal string File { get; set; }
+        [Newtonsoft.Json.JsonProperty("StartTime")]
         public DateTime Date { get; set; }
         public DateTime FinishTime { get; set; }
         public string ElapsedTime { get; set; }

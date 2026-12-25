@@ -1,269 +1,98 @@
 <UserControl x:Class="AxialSqlTools.StatisticsSummaryWindowControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
-             mc:Ignorable="d"
-             d:DesignHeight="700"
-             d:DesignWidth="900"
-             Background="{DynamicResource AxialThemeBackgroundBrush}"
-             Foreground="{DynamicResource AxialThemeForegroundBrush}">
-
+             Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml" />
+                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-
-            <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-
-            <Style x:Key="StatisticsReadsHeaderStyle"
-                   TargetType="{x:Type DataGridColumnHeader}"
-                   BasedOn="{StaticResource AxialThemedDataGridColumnHeaderStyle}">
-                <Setter Property="Padding" Value="14,0,6,0" />
+            <BooleanToVisibilityConverter x:Key="VisibleIf"/>
+            <Style x:Key="OptionalText" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="Margin" Value="0,0,0,5"/>
+                <Style.Triggers>
+                    <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                </Style.Triggers>
             </Style>
-
-            <Style x:Key="StatisticsReadsTextStyle" TargetType="{x:Type TextBlock}">
-                <Setter Property="Margin" Value="14,0,0,0" />
+            <Style x:Key="Number" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                <Setter Property="TextAlignment" Value="Right"/>
+                <Setter Property="Margin" Value="2,0,7,0"/>
             </Style>
         </ResourceDictionary>
     </UserControl.Resources>
-
-    <DockPanel Background="{DynamicResource AxialThemeBackgroundBrush}">
-        <StackPanel DockPanel.Dock="Top"
-                    Orientation="Horizontal"
-                    Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-            <TextBlock Margin="5"
-                       VerticalAlignment="Center"
-                       FontWeight="Bold"
-                       FontSize="18"
-                       Text="Statistics Summary" />
-            <TextBlock Margin="10"
-                       VerticalAlignment="Center">
-                <Run Text="Feature description in" />
-                <Run Text=" " />
-                <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Statistics-Summary"
-                           RequestNavigate="WikiLink_RequestNavigate">
-                    <Run Text="Wiki" />
-                </Hyperlink>
-            </TextBlock>
+    <Grid x:Name="SummaryRoot" Margin="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto" MaxHeight="240"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <WrapPanel Margin="0,0,0,6">
+                <Button Content="{Binding PinLabel}" IsEnabled="{Binding CanPin}" Click="PinClick" Margin="0,0,12,3"/>
+                <Button Content="Cancel" Click="CancelLoading_Click" Visibility="{Binding IsLoading, Converter={StaticResource VisibleIf}}" Margin="0,0,12,3"/>
+                <TextBlock VerticalAlignment="Center">
+                    <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Statistics-Summary"
+                               RequestNavigate="WikiLink_RequestNavigate">Statistics help</Hyperlink>
+                </TextBlock>
+            </WrapPanel>
+            <TextBlock Style="{StaticResource OptionalText}" Text="{Binding Status}"/>
+            <TextBlock Style="{StaticResource OptionalText}" Text="{Binding SourceHint}" FontWeight="SemiBold"/>
         </StackPanel>
-
-        <Grid Margin="8">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-
-            <Grid Grid.Row="0"
-                  Margin="0,0,0,8"
-                  Visibility="{Binding ShowStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <TextBlock Grid.Column="0"
-                           Margin="0,0,8,0"
-                           VerticalAlignment="Center"
-                           TextWrapping="Wrap"
-                           Text="{Binding StatusMessage}" />
-
-                <Button Grid.Column="1"
-                        Padding="10,3"
-                        VerticalAlignment="Center"
-                        Content="Cancel"
-                        Click="CancelLoading_Click"
-                        Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
-            </Grid>
-
-            <ProgressBar Grid.Row="1"
-                         Height="4"
-                         Margin="0,0,0,8"
-                         IsIndeterminate="True"
-                         Visibility="{Binding IsLoading, Converter={StaticResource BooleanToVisibilityConverter}}" />
-
-            <ItemsControl Grid.Row="2" ItemsSource="{Binding Results}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <primitives:UniformGrid Rows="2" Columns="1" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <Border BorderBrush="{DynamicResource AxialThemeBorderBrush}">
-                            <Border.Style>
-                                <Style TargetType="{x:Type Border}">
-                                    <Setter Property="BorderThickness" Value="0" />
-                                    <Setter Property="Margin" Value="0,0,0,8" />
-                                    <Setter Property="Padding" Value="0" />
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding ShowDivider}" Value="True">
-                                            <Setter Property="Margin" Value="0,6,0,8" />
-                                            <Setter Property="BorderThickness" Value="0,1,0,0" />
-                                            <Setter Property="Padding" Value="0,10,0,0" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-
-                            <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-
-                                <Grid Grid.Row="0" Margin="0,0,0,6">
-                                <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <TextBlock Grid.Column="0"
-                                               VerticalAlignment="Center"
-                                               FontWeight="Bold"
-                                               FontSize="14"
-                                               Text="{Binding Title}" />
-
-                                    <Button Grid.Column="1"
-                                            Margin="8,0,0,0"
-                                            Padding="10,3"
-                                            VerticalAlignment="Center"
-                                            Content="Copy as"
-                                            IsEnabled="{Binding HasTableData}"
-                                            Click="CopyAsButton_Click">
-                                        <Button.ContextMenu>
-                                            <ContextMenu>
-                                                <MenuItem Header="CSV"
-                                                          Click="CopyAsCsvMenuItem_Click"
-                                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                <MenuItem Header="Markdown"
-                                                          Click="CopyAsMarkdownMenuItem_Click"
-                                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                                <MenuItem Header="JSON"
-                                                          Click="CopyAsJsonMenuItem_Click"
-                                                          CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
-                                            </ContextMenu>
-                                        </Button.ContextMenu>
-                                    </Button>
-                                </Grid>
-
-                                <Grid Grid.Row="1" Margin="0,0,0,8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <Border Grid.Column="0" Margin="0,0,8,0" Padding="8" BorderBrush="{DynamicResource AxialThemeBorderBrush}" BorderThickness="1">
-                                        <StackPanel>
-                                            <TextBlock FontWeight="Bold" Text="Elapsed time" />
-                                            <TextBlock Margin="0,4,0,0" FontSize="16" Text="{Binding TotalElapsedText}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Grid.Column="1" Margin="0,0,8,0" Padding="8" BorderBrush="{DynamicResource AxialThemeBorderBrush}" BorderThickness="1">
-                                        <StackPanel>
-                                            <TextBlock FontWeight="Bold" Text="CPU time" />
-                                            <TextBlock Margin="0,4,0,0" FontSize="16" Text="{Binding TotalCpuText}" />
-                                        </StackPanel>
-                                    </Border>
-
-                                    <Border Grid.Column="2" Padding="8" BorderBrush="{DynamicResource AxialThemeBorderBrush}" BorderThickness="1">
-                                        <StackPanel>
-                                            <TextBlock FontWeight="Bold" Text="Total logical reads" />
-                                            <TextBlock Margin="0,4,0,0" FontSize="16" Text="{Binding TotalReadsText}" />
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
-
-                                <Grid Grid.Row="2" Margin="0,0,0,8" MinHeight="120">
-                                    <DataGrid IsReadOnly="True"
-                                              AutoGenerateColumns="False"
-                                              ItemsSource="{Binding Tables}"
-                                              ColumnHeaderStyle="{DynamicResource AxialThemedDataGridColumnHeaderStyle}"
-                                              CellStyle="{DynamicResource AxialThemedDataGridCellStyle}"
-                                              RowStyle="{DynamicResource AxialThemedDataGridRowStyle}">
-                                        <DataGrid.Style>
-                                            <Style TargetType="{x:Type DataGrid}" BasedOn="{StaticResource AxialThemedDataGridStyle}">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding HasTableData}" Value="False">
-                                                        <Setter Property="Visibility" Value="Collapsed" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </DataGrid.Style>
-                                        <DataGrid.Columns>
-                                            <DataGridTextColumn Header="Table" Binding="{Binding TableName}" Width="*" />
-                                            <DataGridTextColumn Header="Scans" Binding="{Binding ScanCount, StringFormat={}{0:N0}}" Width="50" />
-                                            <DataGridTextColumn Header="Logical reads"
-                                                                Binding="{Binding TotalReads, StringFormat={}{0:N0}}"
-                                                                Width="110"
-                                                                HeaderStyle="{StaticResource StatisticsReadsHeaderStyle}"
-                                                                ElementStyle="{StaticResource StatisticsReadsTextStyle}" />
-                                        </DataGrid.Columns>
-                                    </DataGrid>
-
-                                    <Border BorderBrush="{DynamicResource AxialThemeBorderBrush}"
-                                            BorderThickness="1"
-                                            Visibility="{Binding ShowTableStatus, Converter={StaticResource BooleanToVisibilityConverter}}">
-                                        <TextBlock HorizontalAlignment="Center"
-                                                   VerticalAlignment="Center"
-                                                   Margin="16"
-                                                   TextAlignment="Center"
-                                                   TextWrapping="Wrap"
-                                                   FontSize="14"
-                                                   Text="{Binding TableStatusMessage}" />
-                                    </Border>
-                                </Grid>
-
-                                <Grid Grid.Row="3">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <TextBlock Grid.Row="0" Grid.Column="0" FontWeight="Bold" Text="Captured at" />
-                                    <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding CapturedAtText}" />
-
-                                    <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,4,0,0" FontWeight="Bold" Text="Source" />
-                                    <TextBlock Grid.Row="1" Grid.Column="1" Margin="0,4,0,0" Text="{Binding SourceText}" />
-
-                                    <Expander Grid.Row="2"
-                                              Grid.Column="0"
-                                              Grid.ColumnSpan="2"
-                                              Margin="0,8,0,0"
-                                              Header="Source query"
-                                              IsExpanded="False">
-                                        <TextBox Margin="0,8,0,0"
-                                                 Height="96"
-                                                 Text="{Binding QueryTextPreview}"
-                                                 IsReadOnly="True"
-                                                 TextWrapping="NoWrap"
-                                                 AcceptsReturn="True"
-                                                 AcceptsTab="True"
-                                                 HorizontalScrollBarVisibility="Auto"
-                                                 VerticalScrollBarVisibility="Auto"
-                                                 FontFamily="Consolas"
-                                                 FontSize="12" />
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <ItemsControl ItemsSource="{Binding Results}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1" Padding="0,2,0,5">
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="Copy as..." Click="CopyAsButton_Click" IsEnabled="{Binding HasTableData}" Padding="6,1">
+                                            <Button.ContextMenu>
+                                                <ContextMenu>
+                                                    <MenuItem Header="CSV" Click="CopyAsCsvMenuItem_Click" CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                    <MenuItem Header="Markdown" Click="CopyAsMarkdownMenuItem_Click" CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                    <MenuItem Header="JSON" Click="CopyAsJsonMenuItem_Click" CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                                </ContextMenu>
+                                            </Button.ContextMenu>
+                                        </Button>
+                                        <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding SourceText}">
+                                            <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold"/>
+                                            <Run Text="  "/><Run Text="{Binding SourceText, Mode=OneWay}"/>
+                                        </TextBlock>
+                                    </DockPanel>
+                                    <WrapPanel Margin="0,3,0,3">
+                                        <TextBlock Margin="0,0,14,0">Reads  <Run Text="{Binding TotalReadsText, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                                        <TextBlock Margin="0,0,14,0">CPU  <Run Text="{Binding TotalCpuText, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                                        <TextBlock>Elapsed  <Run Text="{Binding TotalElapsedText, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                                    </WrapPanel>
+                                    <Expander Header="{Binding CapturedAtText}" HeaderStringFormat="Source SQL   {0}">
+                                        <TextBox Text="{Binding QueryTextPreview, Mode=OneWay}" FontFamily="Consolas" IsReadOnly="True"
+                                                 VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" MaxHeight="120"/>
                                     </Expander>
-                                </Grid>
-                            </Grid>
-                        </Border>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </Grid>
-    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <WrapPanel Visibility="{Binding HasBaseline, Converter={StaticResource VisibleIf}}" Margin="0,5">
+                    <TextBlock Margin="0,0,10,0" FontWeight="SemiBold">Change</TextBlock>
+                    <TextBlock Margin="0,0,12,0">Reads  <Run Text="{Binding ReadDelta, Mode=OneWay}"/></TextBlock>
+                    <TextBlock Margin="0,0,12,0">CPU  <Run Text="{Binding CpuDelta, Mode=OneWay}"/></TextBlock>
+                    <TextBlock>Elapsed  <Run Text="{Binding ElapsedDelta, Mode=OneWay}"/></TextBlock>
+                </WrapPanel>
+            </StackPanel>
+        </ScrollViewer>
+        <DataGrid Grid.Row="2" Margin="0,4,0,0" HeadersVisibility="Column" AutoGenerateColumns="False"
+                  IsReadOnly="True" CanUserAddRows="False" ItemsSource="{Binding Rows}" AutomationProperties.Name="Table reads by capture">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Table" Binding="{Binding TableName}" Width="*" MinWidth="110"/>
+                <DataGridTextColumn Header="Scans" ElementStyle="{StaticResource Number}" Binding="{Binding Scans, StringFormat={}{0:N0}}" Width="Auto"/>
+                <DataGridTextColumn Header="Reads" ElementStyle="{StaticResource Number}" Binding="{Binding Reads, StringFormat={}{0:N0}}" Width="Auto"/>
+                <DataGridTextColumn x:Name="PriorScans" Header="Prior scans" ElementStyle="{StaticResource Number}" Binding="{Binding PriorScans, StringFormat={}{0:N0}}" Width="Auto"/>
+                <DataGridTextColumn x:Name="PriorReads" Header="Prior reads" ElementStyle="{StaticResource Number}" Binding="{Binding PriorReads, StringFormat={}{0:N0}}" Width="Auto"/>
+                <DataGridTextColumn x:Name="ReadChange" Header="Read change" ElementStyle="{StaticResource Number}" Binding="{Binding Change, StringFormat='{}{0:+#,0;-#,0;0}'}" Width="Auto"/>
+            </DataGrid.Columns>
+        </DataGrid>
+    </Grid>
 </UserControl>

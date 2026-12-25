@@ -1,292 +1,81 @@
 using System;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
+using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
-using System.Windows;
-using System.Windows.Input;
 
 namespace AxialSqlTools
 {
-    public class SnippetManagerViewModel : INotifyPropertyChanged
+    internal sealed class SnippetManagerViewModel
     {
-        private ObservableCollection<SnippetItem> _snippets;
-        private SnippetItem _selectedSnippet;
-        private string _editPrefix;
-        private string _editDescription;
-        private string _editBody;
-        private bool _isEditing;
-        private bool _isEditMode;
+        private List<SnippetItem> items;
+        public SnippetItem Original { get; private set; }
+        public bool Editing { get; private set; }
+        public int Count => items.Count;
+        public int Conflicts => items.GroupBy(s => s.Prefix, StringComparer.OrdinalIgnoreCase).Count(g => g.Count() > 1);
 
-        private bool _useSnippets;
-        private SettingsManager.SnippetReplaceKey _replaceKey;
-        private string _cursorMarker;
+        public SnippetManagerViewModel() => Reload();
 
-        public SnippetManagerViewModel()
-        {
-            _snippets = new ObservableCollection<SnippetItem>();
-
-            NewCommand = new RelayCommand(OnNew);
-            SaveCommand = new RelayCommand(OnSave);
-            EditCommand = new RelayCommand(OnEdit, () => SelectedSnippet != null && !IsEditMode);
-            DeleteCommand = new RelayCommand(OnDelete);
-            DuplicateCommand = new RelayCommand(OnDuplicate);
-            ImportLegacyCommand = new RelayCommand(OnImportLegacy);
-            CancelCommand = new RelayCommand(OnCancel);
-            SaveSettingsCommand = new RelayCommand(OnSaveSettings);
-
-            LoadSettings();
-            LoadSnippets();
-        }
-
-        public ObservableCollection<SnippetItem> Snippets
-        {
-            get => _snippets;
-            set { _snippets = value; OnPropertyChanged(); }
-        }
-
-        public SnippetItem SelectedSnippet
-        {
-            get => _selectedSnippet;
-            set
-            {
-                _selectedSnippet = value;
-                OnPropertyChanged();
-                CommandManager.InvalidateRequerySuggested();
-                if (_selectedSnippet != null && !_isEditMode)
-                {
-                    EditPrefix = _selectedSnippet.Prefix;
-                    EditDescription = _selectedSnippet.Description;
-                    EditBody = _selectedSnippet.Body;
-                    IsEditing = true;
-                    IsEditMode = false;
-                }
-            }
-        }
-
-        public string EditPrefix
-        {
-            get => _editPrefix;
-            set { _editPrefix = value; OnPropertyChanged(); }
-        }
-
-        public string EditDescription
-        {
-            get => _editDescription;
-            set { _editDescription = value; OnPropertyChanged(); }
-        }
-
-        public string EditBody
-        {
-            get => _editBody;
-            set { _editBody = value; OnPropertyChanged(); }
-        }
-
-        public bool IsEditing
-        {
-            get => _isEditing;
-            set { _isEditing = value; OnPropertyChanged(); }
-        }
-
-        public bool IsEditMode
-        {
-            get => _isEditMode;
-            set
-            {
-                _isEditMode = value;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(IsEditorReadOnly));
-                CommandManager.InvalidateRequerySuggested();
-            }
-        }
-
-        public bool IsEditorReadOnly => !IsEditMode;
-
-        public bool UseSnippets
-        {
-            get => _useSnippets;
-            set { _useSnippets = value; OnPropertyChanged(); }
-        }
-
-        public SettingsManager.SnippetReplaceKey ReplaceKey
-        {
-            get => _replaceKey;
-            set { _replaceKey = value; OnPropertyChanged(); }
-        }
-
-        public string CursorMarker
-        {
-            get => _cursorMarker;
-            set { _cursorMarker = value; OnPropertyChanged(); }
-        }
-
-        public ICommand NewCommand { get; }
-        public ICommand SaveCommand { get; }
-        public ICommand EditCommand { get; }
-        public ICommand DeleteCommand { get; }
-        public ICommand DuplicateCommand { get; }
-        public ICommand ImportLegacyCommand { get; }
-        public ICommand CancelCommand { get; }
-        public ICommand SaveSettingsCommand { get; }
-
-        private void LoadSnippets()
+        public void Reload()
         {
             SnippetService.ReloadSnippets();
-            var items = SnippetService.GetAllSnippets();
-            _snippets.Clear();
-            foreach (var item in items)
+            items = SnippetService.GetAllSnippets();
+        }
+
+        public List<SnippetItem> Filter(string search)
+        {
+            bool Match(string value) => (value ?? "").IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0;
+            return items.Where(s => Match(s.Prefix) || Match(s.Description) || Match(s.Body))
+                .OrderBy(s => s.Prefix, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        public SnippetItem Begin(SnippetItem selected, bool duplicate)
+        {
+            Original = duplicate ? null : selected;
+            Editing = true;
+            if (selected == null) return new SnippetItem();
+            string prefix = selected.Prefix;
+            if (duplicate)
             {
-                _snippets.Add(item);
+                prefix += "_copy";
+                int number = 2;
+                while (Exists(prefix)) prefix = selected.Prefix + "_copy" + number++;
             }
+            return new SnippetItem(prefix, selected.Description, selected.Body);
         }
 
-        private void LoadSettings()
+        public bool Changed(string prefix, string description, string body) => Editing &&
+            (prefix != (Original?.Prefix ?? "") || description != (Original?.Description ?? "") || body != (Original?.Body ?? ""));
+
+        public string Validate(string prefix, string body)
         {
-            var settings = SettingsManager.GetSnippetSettings();
-            _useSnippets = settings.useSnippets;
-            _replaceKey = settings.replaceKey;
-            _cursorMarker = settings.cursorMarker;
+            if (!SnippetService.ValidPrefix(prefix)) return "Enter a prefix without spaces, parentheses, commas or semicolons.";
+            if (Exists(prefix)) return "This prefix is already in use. Choose another prefix.";
+            if (string.IsNullOrWhiteSpace(body)) return "Enter the SQL for this snippet.";
+            return null;
         }
 
-        private void OnNew()
-        {
-            _selectedSnippet = null;
-            EditPrefix = string.Empty;
-            EditDescription = string.Empty;
-            EditBody = string.Empty;
-            IsEditing = true;
-            IsEditMode = true;
-            OnPropertyChanged(nameof(SelectedSnippet));
-        }
+        private bool Exists(string prefix) => items.Any(s => s.Id != Original?.Id &&
+            string.Equals(s.Prefix, prefix, StringComparison.OrdinalIgnoreCase));
 
-        private void OnEdit()
+        public SnippetItem Save(string prefix, string description, string body)
         {
-            if (_selectedSnippet != null)
-                IsEditMode = true;
-        }
-
-        private void OnSave()
-        {
-            if (string.IsNullOrWhiteSpace(EditPrefix))
-            {
-                MessageBox.Show("Prefix is required.", "Snippet Manager", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            string savedId;
-            if (_selectedSnippet == null)
-            {
-                var newSnippet = new SnippetItem(EditPrefix.Trim(), EditDescription ?? string.Empty, EditBody ?? string.Empty);
-                SnippetService.AddSnippet(newSnippet);
-                savedId = newSnippet.Id;
-            }
+            string error = Validate(prefix, body);
+            if (error != null) throw new InvalidOperationException(error);
+            var candidate = new SnippetItem(prefix, description, body);
+            if (Original == null) SnippetService.AddSnippet(candidate);
             else
             {
-                _selectedSnippet.Prefix = EditPrefix.Trim();
-                _selectedSnippet.Description = EditDescription ?? string.Empty;
-                _selectedSnippet.Body = EditBody ?? string.Empty;
-                SnippetService.UpdateSnippet(_selectedSnippet);
-                savedId = _selectedSnippet.Id;
+                candidate.Id = Original.Id;
+                SnippetService.UpdateSnippet(candidate);
             }
-
-            LoadSnippets();
-            SelectedSnippet = _snippets.FirstOrDefault(s => s.Id == savedId);
-            IsEditMode = false;
-            IsEditing = SelectedSnippet != null;
+            Finish();
+            return candidate;
         }
 
-        private void OnDelete()
+        public void Finish()
         {
-            if (_selectedSnippet == null)
-                return;
-
-            var result = MessageBox.Show(
-                $"Delete snippet '{_selectedSnippet.Prefix}'?",
-                "Confirm Delete",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-
-            if (result == MessageBoxResult.Yes)
-            {
-                SnippetService.DeleteSnippet(_selectedSnippet.Id);
-                LoadSnippets();
-                IsEditing = false;
-                _selectedSnippet = null;
-                IsEditMode = false;
-                OnPropertyChanged(nameof(SelectedSnippet));
-            }
-        }
-
-        private void OnDuplicate()
-        {
-            if (_selectedSnippet == null)
-                return;
-
-            var dup = new SnippetItem(
-                _selectedSnippet.Prefix + "_copy",
-                _selectedSnippet.Description,
-                _selectedSnippet.Body);
-
-            SnippetService.AddSnippet(dup);
-            LoadSnippets();
-            SelectedSnippet = _snippets.FirstOrDefault(s => s.Id == dup.Id);
-        }
-
-        private void OnImportLegacy()
-        {
-            using (var dialog = new System.Windows.Forms.FolderBrowserDialog())
-            {
-                dialog.Description = "Select legacy snippets folder (.sql files)";
-                dialog.ShowNewFolderButton = false;
-
-                if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-                {
-                    SnippetService.ImportFromLegacyFolder(dialog.SelectedPath);
-                    LoadSnippets();
-                    MessageBox.Show("Import completed.", "Snippet Manager", MessageBoxButton.OK, MessageBoxImage.Information);
-                }
-            }
-        }
-
-        private void OnCancel()
-        {
-            IsEditMode = false;
-
-            if (_selectedSnippet != null)
-            {
-                EditPrefix = _selectedSnippet.Prefix;
-                EditDescription = _selectedSnippet.Description;
-                EditBody = _selectedSnippet.Body;
-            }
-            else
-            {
-                IsEditing = false;
-                EditPrefix = string.Empty;
-                EditDescription = string.Empty;
-                EditBody = string.Empty;
-            }
-        }
-
-        private void OnSaveSettings()
-        {
-            var settings = SettingsManager.GetSnippetSettings();
-            settings.useSnippets = UseSnippets;
-            settings.replaceKey = ReplaceKey;
-            settings.cursorMarker = CursorMarker;
-            if (!SettingsManager.SaveSnippetSettings(settings))
-            {
-                MessageBox.Show(SettingsManager.LastSaveError ?? "Could not save snippet settings.",
-                    "Snippet Manager", MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            MessageBox.Show("Settings saved.", "Snippet Manager", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-
-        public event PropertyChangedEventHandler PropertyChanged;
-
-        protected void OnPropertyChanged([CallerMemberName] string propertyName = null)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
+            Editing = false;
+            Original = null;
+            items = SnippetService.GetAllSnippets();
         }
     }
 }

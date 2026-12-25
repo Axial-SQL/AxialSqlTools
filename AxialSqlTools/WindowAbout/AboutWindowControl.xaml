@@ -6,9 +6,7 @@
              Background="{DynamicResource AxialThemeBackgroundBrush}"
              Foreground="{DynamicResource AxialThemeForegroundBrush}"
              mc:Ignorable="d"
-             Name="MyToolWindow"
-             MinHeight="560"
-             MinWidth="620">
+             Name="MyToolWindow">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -18,167 +16,34 @@
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Margin="24">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <StackPanel Grid.Row="0" Orientation="Vertical" HorizontalAlignment="Center" Margin="0,0,0,18">
-                <Image Source="/AxialSqlTools;component/Resources/logo.png" Width="220" Margin="0,0,0,12" />
-                <TextBlock HorizontalAlignment="Center"
-                           Text="Axial SQL Tools"
-                           FontFamily="Segoe UI"
-                           FontSize="26"
-                           FontWeight="SemiBold" />
-                <TextBlock Margin="0,6,0,0"
-                           HorizontalAlignment="Center"
-                           x:Name="TextBlock_CurrentVersion"
-                           FontFamily="Segoe UI"
-                           FontSize="13" />
-            </StackPanel>
-
-            <Border Grid.Row="1"
-                    Padding="18"
-                    Margin="0,0,0,14"
-                    BorderThickness="1"
-                    BorderBrush="{DynamicResource AxialThemeBorderBrush}"
-                    CornerRadius="4">
-                <StackPanel>
-                    <TextBlock Text="Open-source SSMS productivity tools for SQL Server professionals"
-                               FontFamily="Segoe UI"
-                               FontSize="18"
-                               FontWeight="SemiBold"
-                               TextWrapping="Wrap" />
-                    <TextBlock Margin="0,10,0,0"
-                               FontFamily="Segoe UI"
-                               FontSize="13"
-                               LineHeight="20"
-                               TextWrapping="Wrap">
-                        <Run Text="Axial SQL Tools is a community-oriented extension for SQL Server Management Studio. It brings practical workflow helpers, query utilities, data export options, dashboards, and source-control conveniences into the daily work of database developers and administrators." />
-                    </TextBlock>
-                    <TextBlock Margin="0,8,0,0"
-                               FontFamily="Segoe UI"
-                               FontSize="13"
-                               LineHeight="20"
-                               TextWrapping="Wrap">
-                        <Run Text="The project is developed in the open so users can inspect the code, report issues, propose improvements, review releases, and contribute fixes or documentation. Constructive participation from the SQL Server community is welcome." />
-                    </TextBlock>
+        <StackPanel Margin="16" MaxWidth="720" HorizontalAlignment="Left">
+            <DockPanel Margin="0,0,0,12">
+                <Image Source="/AxialSqlTools;component/Resources/logo.png" Width="72" Margin="0,0,14,0"/>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Axial SQL Tools" FontSize="19" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TextBlock_CurrentVersion" Margin="0,4,0,0" TextWrapping="Wrap"/>
                 </StackPanel>
-            </Border>
-
-            <Grid Grid.Row="2" Margin="0,0,0,14">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="16" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-
-                <Border Grid.Column="0"
-                        Padding="16"
-                        BorderThickness="1"
-                        BorderBrush="{DynamicResource AxialThemeBorderBrush}"
-                        CornerRadius="4">
-                    <StackPanel>
-                        <TextBlock Text="Project links"
-                                   FontFamily="Segoe UI"
-                                   FontSize="16"
-                                   FontWeight="SemiBold" />
-                        <TextBlock Margin="0,10,0,0" FontFamily="Segoe UI" FontSize="13">
-                            <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools" RequestNavigate="Hyperlink_RequestNavigate">
-                                <Run Text="GitHub repository" />
-                            </Hyperlink>
-                        </TextBlock>
-                        <TextBlock Margin="0,8,0,0" FontFamily="Segoe UI" FontSize="13">
-                            <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/issues" RequestNavigate="Hyperlink_RequestNavigate">
-                                <Run Text="Report a bug or request a feature" />
-                            </Hyperlink>
-                        </TextBlock>
-                        <TextBlock Margin="0,8,0,0" FontFamily="Segoe UI" FontSize="13">
-                            <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/discussions" RequestNavigate="Hyperlink_RequestNavigate">
-                                <Run Text="Join project discussions" />
-                            </Hyperlink>
-                        </TextBlock>
-                        <TextBlock Margin="0,8,0,0" FontFamily="Segoe UI" FontSize="13">
-                            <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki" RequestNavigate="Hyperlink_RequestNavigate">
-                                <Run Text="Documentation and wiki" />
-                            </Hyperlink>
-                        </TextBlock>
-                        <TextBlock Margin="0,8,0,0" FontFamily="Segoe UI" FontSize="13">
-                            <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/releases" RequestNavigate="Hyperlink_RequestNavigate">
-                                <Run Text="Releases and changelog" />
-                            </Hyperlink>
-                        </TextBlock>
-                    </StackPanel>
-                </Border>
-
-                <Border Grid.Column="2"
-                        Padding="16"
-                        BorderThickness="1"
-                        BorderBrush="{DynamicResource AxialThemeBorderBrush}"
-                        CornerRadius="4">
-                    <StackPanel>
-                        <TextBlock Text="License and support"
-                                   FontFamily="Segoe UI"
-                                   FontSize="16"
-                                   FontWeight="SemiBold" />
-                        <TextBlock Margin="0,10,0,0"
-                                   FontFamily="Segoe UI"
-                                   FontSize="13"
-                                   LineHeight="20"
-                                   TextWrapping="Wrap">
-                            <Run Text="License: Apache License 2.0. You may use, study, modify, and distribute the project under the terms of the license. The extension is provided as-is, without warranty." />
-                        </TextBlock>
-                        <TextBlock Margin="0,8,0,0" FontFamily="Segoe UI" FontSize="13">
-                            <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/blob/main/LICENSE" RequestNavigate="Hyperlink_RequestNavigate">
-                                <Run Text="Read the full license on GitHub" />
-                            </Hyperlink>
-                        </TextBlock>
-                        <TextBlock Margin="0,8,0,0"
-                                   FontFamily="Segoe UI"
-                                   FontSize="13"
-                                   LineHeight="20"
-                                   TextWrapping="Wrap">
-                            <Run Text="Support is community-based and best-effort. Please open a GitHub issue with clear reproduction steps, logs, SSMS version, and extension version when reporting problems." />
-                        </TextBlock>
-                    </StackPanel>
-                </Border>
-            </Grid>
-
-            <Border Grid.Row="3"
-                    Padding="16"
-                    Margin="0,0,0,14"
-                    BorderThickness="1"
-                    BorderBrush="{DynamicResource AxialThemeBorderBrush}"
-                    CornerRadius="4">
-                <StackPanel>
-                    <TextBlock Text="Contributing"
-                               FontFamily="Segoe UI"
-                               FontSize="16"
-                               FontWeight="SemiBold" />
-                    <TextBlock Margin="0,10,0,0"
-                               FontFamily="Segoe UI"
-                               FontSize="13"
-                               LineHeight="20"
-                               TextWrapping="Wrap">
-                        <Run Text="Contributions can include bug reports, feature ideas, pull requests, documentation updates, testing notes, and query-library improvements. If Axial SQL Tools helps your workflow, consider sharing feedback or helping make the project better for the next user." />
-                    </TextBlock>
-                </StackPanel>
-            </Border>
-
-            <TextBlock Grid.Row="4"
-                       Margin="0,2,0,0"
-                       HorizontalAlignment="Center"
-                       FontFamily="Segoe UI"
-                       FontSize="13">
-                <Run Text="Diagnostic log folder: " />
-                <Hyperlink Click="HyperlinkLogFolder_Click">
-                    <Run x:Name="HyperlinkText_LogFolder" Text="Open" />
-                </Hyperlink>
+            </DockPanel>
+            <WrapPanel Margin="0,0,0,10">
+                <Button Content="Copy diagnostics" Padding="9,4" Click="CopyDiagnostics" Margin="0,0,6,4"
+                        ToolTip="Copy extension version, SSMS version and process architecture"/>
+                <Button Content="Open logs" Padding="9,4" Click="HyperlinkLogFolder_Click" Margin="0,0,6,4"/>
+                <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap"/>
+            </WrapPanel>
+            <TextBlock Text="Help and support" FontWeight="SemiBold" Margin="0,4,0,6"/>
+            <TextBlock Text="Include your versions and steps to reproduce when reporting a problem. Review logs for sensitive data before sharing." TextWrapping="Wrap"/>
+            <WrapPanel Margin="0,10,0,14">
+                <TextBlock Margin="0,0,16,6"><Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/issues" RequestNavigate="Hyperlink_RequestNavigate">Report an issue</Hyperlink></TextBlock>
+                <TextBlock Margin="0,0,16,6"><Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki" RequestNavigate="Hyperlink_RequestNavigate">Documentation</Hyperlink></TextBlock>
+                <TextBlock Margin="0,0,16,6"><Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/releases" RequestNavigate="Hyperlink_RequestNavigate">Release notes</Hyperlink></TextBlock>
+                <TextBlock Margin="0,0,16,6"><Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/discussions" RequestNavigate="Hyperlink_RequestNavigate">Discussions</Hyperlink></TextBlock>
+                <TextBlock Margin="0,0,16,6"><Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/" RequestNavigate="Hyperlink_RequestNavigate">Source code</Hyperlink></TextBlock>
+            </WrapPanel>
+            <TextBlock TextWrapping="Wrap">
+                Open source under the
+                <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/blob/main/LICENSE" RequestNavigate="Hyperlink_RequestNavigate">Apache License 2.0</Hyperlink>.
+                Support is community-based. Provided without warranty.
             </TextBlock>
-        </Grid>
+        </StackPanel>
     </ScrollViewer>
 </UserControl>

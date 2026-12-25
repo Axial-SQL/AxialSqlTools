@@ -1,20 +1,7 @@
-﻿using DocumentFormat.OpenXml;
-using DocumentFormat.OpenXml.Packaging;
-using DocumentFormat.OpenXml.Spreadsheet;
-using Microsoft.SqlServer.Management.UI.Grid;
-using Microsoft.SqlServer.Management.UI.VSIntegration;
 using Microsoft.VisualStudio.Shell;
 using Microsoft.VisualStudio.Shell.Interop;
 using System;
-using System.Collections;
-using System.Collections.Generic;
 using System.ComponentModel.Design;
-using System.Data;
-using System.Globalization;
-using System.IO;
-using System.Reflection;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Input;
 using Task = System.Threading.Tasks.Task;
@@ -100,66 +87,41 @@ namespace AxialSqlTools
         /// <param name="e">Event args.</param>
         private void Execute(object sender, EventArgs e)
         {
-
             ThreadHelper.ThrowIfNotOnUIThread();
-
-            // ponytail: Shift alone overrides the setting; shortcut modifiers do not.
-            bool isShiftPressed = Keyboard.Modifiers == ModifierKeys.Shift;
-
-            List<DataTable> dataTables = GridAccess.GetDataTables();
-
-            if (dataTables.Count > 0)
+            try
             {
-
-                string filePath = ShowSaveFileDialog();
-                if (string.IsNullOrEmpty(filePath))
+                // Capture grid data, preferences and editor state together before opening another window.
+                bool invertSource = Keyboard.Modifiers == ModifierKeys.Shift;
+                var tables = GridAccess.GetDataTables(failOnError: true);
+                if (tables.Count == 0)
                 {
+                    VsShellUtilities.ShowMessageBox(package, "No result sets are available for export.",
+                        "No data available", OLEMSGICON.OLEMSGICON_WARNING,
+                        OLEMSGBUTTON.OLEMSGBUTTON_OK, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
                     return;
                 }
-
-                ExcelExport.SaveDataTableToExcel(dataTables, filePath, isShiftPressed);
-
-                ExcelExportSuccessDialog exportSuccessDialog = new ExcelExportSuccessDialog(filePath);
-                exportSuccessDialog.ShowDialog();
-            }
-            else {
-                VsShellUtilities.ShowMessageBox(
-                   this.package,
-                   "No Data Available",
-                   "No result sets are available for export.",
-                   OLEMSGICON.OLEMSGICON_WARNING,
-                   OLEMSGBUTTON.OLEMSGBUTTON_OK,
-                   OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
-            }
-
-        }
-
-        static string ShowSaveFileDialog()
-        {
-            using (SaveFileDialog saveDialog = new SaveFileDialog())
-            {
-
                 var settings = SettingsManager.GetExcelExportSettings();
-
-                // Suggest Desktop as the initial folder
-                saveDialog.InitialDirectory = settings.GetDefaultDirectory();
-                saveDialog.Filter = "Excel Files (*.xlsx)|*.xlsx";
-                saveDialog.DefaultExt = "xlsx"; 
-
-                // Suggest a timestamped filename
-                saveDialog.FileName = ExcelExport.ExpandDateWildcards(settings.GetDefaultFileName());
-
-                DialogResult result = saveDialog.ShowDialog();
-                if (result == DialogResult.OK && !string.IsNullOrWhiteSpace(saveDialog.FileName))
+                string sql = settings.includeSourceQuery ^ invertSource ? ScriptFactoryAccess.GetActiveQueryWindowText() : string.Empty;
+                using (var picker = new SaveFileDialog
                 {
-                    return saveDialog.FileName;
-                }
-                else
+                    InitialDirectory = settings.GetDefaultDirectory(),
+                    Filter = "Excel workbook (*.xlsx)|*.xlsx",
+                    DefaultExt = "xlsx",
+                    FileName = ExcelExport.ExpandDateWildcards(settings.GetDefaultFileName())
+                })
                 {
-                    return null;
+                    if (picker.ShowDialog() != DialogResult.OK) return;
+                    new ExcelExportSuccessDialog(picker.FileName, tables, settings, sql)
+                    {
+                        Owner = System.Windows.Application.Current?.MainWindow
+                    }.Show();
                 }
             }
+            catch (Exception ex)
+            {
+                VsShellUtilities.ShowMessageBox(package, ex.Message, "Export failed", OLEMSGICON.OLEMSGICON_CRITICAL,
+                    OLEMSGBUTTON.OLEMSGBUTTON_OK, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+            }
         }
-
     }
 }

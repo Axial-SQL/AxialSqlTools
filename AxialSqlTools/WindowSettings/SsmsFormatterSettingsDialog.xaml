@@ -33,7 +33,10 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <StackPanel Margin="0,0,0,10">
-            <TextBlock Text="SSMS formatter settings" FontSize="16" FontWeight="SemiBold" />
+            <DockPanel>
+                <Label Target="{Binding ElementName=SettingsFilter}" Content="_Find by name or value" Margin="0,0,6,0"/>
+                <TextBox x:Name="SettingsFilter" Padding="5,3" TextChanged="FilterChanged" AutomationProperties.Name="Filter formatter settings"/>
+            </DockPanel>
             <TextBlock x:Name="VersionInfo" TextWrapping="Wrap" Margin="0,4,0,0" />
             <TextBlock x:Name="ScopeInfo" TextWrapping="Wrap" Margin="0,4,0,0" />
             <TextBlock x:Name="ModeInfo" TextWrapping="Wrap" Margin="0,4,0,0" />
