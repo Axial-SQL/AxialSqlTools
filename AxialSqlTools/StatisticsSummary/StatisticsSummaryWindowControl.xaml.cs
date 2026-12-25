@@ -23,10 +23,25 @@ namespace AxialSqlTools
             _themeController = new ToolWindowThemeController(this, ApplyThemeBrushResources);
             _viewModel = new StatisticsSummaryViewModel();
             DataContext = _viewModel;
+            _viewModel.PropertyChanged += (sender, args) => UpdateComparisonColumns();
+            UpdateComparisonColumns();
+            Unloaded += (sender, args) =>
+            {
+                StatisticsSummaryStore.SummaryChanged -= StatisticsSummaryStore_SummaryChanged;
+                _isSummarySubscribed = false;
+            };
             EnsureSummarySubscription();
 
             Loaded += OnLoaded;
             IsVisibleChanged += OnIsVisibleChanged;
+        }
+
+        private void PinClick(object sender, RoutedEventArgs e) => _viewModel.ToggleBaseline();
+
+        private void UpdateComparisonColumns()
+        {
+            PriorScans.Visibility = PriorReads.Visibility = _viewModel.HasBaseline ? Visibility.Visible : Visibility.Collapsed;
+            ReadChange.Visibility = _viewModel.CompareReads ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ApplyThemeBrushResources()

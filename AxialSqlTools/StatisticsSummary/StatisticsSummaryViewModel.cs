@@ -8,7 +8,7 @@ namespace AxialSqlTools
     public class StatisticsSummaryResultViewModel
     {
         public string Title { get; set; }
-        public bool ShowDivider { get; set; }
+
         public ObservableCollection<StatisticsTableSummary> Tables { get; } = new ObservableCollection<StatisticsTableSummary>();
         public string CapturedAtText { get; set; }
         public string SourceText { get; set; }
@@ -20,12 +20,11 @@ namespace AxialSqlTools
         public string TableStatusMessage { get; set; }
         public bool ShowTableStatus => !string.IsNullOrWhiteSpace(TableStatusMessage);
 
-        internal static StatisticsSummaryResultViewModel Create(string title, StatisticsSummaryStoreResult storeResult, bool showDivider)
+        internal static StatisticsSummaryResultViewModel Create(string title, StatisticsSummaryStoreResult storeResult)
         {
             var result = new StatisticsSummaryResultViewModel
             {
                 Title = title,
-                ShowDivider = showDivider,
                 CapturedAtText = "-",
                 SourceText = "-",
                 TotalReadsText = "-",
@@ -124,76 +123,101 @@ namespace AxialSqlTools
         }
     }
 
-    public class StatisticsSummaryViewModel : INotifyPropertyChanged
+    public sealed class StatisticsComparisonRow
     {
-        public ObservableCollection<StatisticsSummaryResultViewModel> Results { get; } = new ObservableCollection<StatisticsSummaryResultViewModel>();
+        public string TableName { get; set; }
+        public long? Scans { get; set; }
+        public long? Reads { get; set; }
+        public long? PriorScans { get; set; }
+        public long? PriorReads { get; set; }
+        public long? Change { get; set; }
+    }
 
-        private bool _isLoading;
-        public bool IsLoading
-        {
-            get => _isLoading;
-            set
-            {
-                if (_isLoading != value)
-                {
-                    _isLoading = value;
-                    OnPropertyChanged(nameof(IsLoading));
-                }
-            }
-        }
+    public sealed class StatisticsSummaryViewModel : INotifyPropertyChanged
+    {
+        private StatisticsSummaryStoreResult pinned;
+        private StatisticsSummaryStoreResult latest;
+        public ObservableCollection<StatisticsSummaryResultViewModel> Results { get; } =
+            new ObservableCollection<StatisticsSummaryResultViewModel>();
+        public ObservableCollection<StatisticsComparisonRow> Rows { get; private set; }
+        public bool IsLoading { get; private set; }
+        public bool CanPin => pinned != null || (!IsLoading && Usable(latest));
+        public string PinLabel => pinned != null ? "Unpin baseline" : "Pin latest as baseline";
+        public string ComparisonLabel => pinned != null ? "Pinned" : "Previous";
+        public bool HasBaseline { get; private set; }
+        public bool CompareReads { get; private set; }
+        public string ReadDelta { get; private set; }
+        public string ElapsedDelta { get; private set; }
+        public string CpuDelta { get; private set; }
+        public string Status { get; private set; }
+        public string SourceHint { get; private set; }
 
-        private string _statusMessage;
-        public string StatusMessage
-        {
-            get => _statusMessage;
-            set
-            {
-                if (_statusMessage != value)
-                {
-                    _statusMessage = value;
-                    OnPropertyChanged(nameof(StatusMessage));
-                }
-            }
-        }
+        public StatisticsSummaryViewModel() { RefreshFromStore(); }
 
-        private bool _showStatus;
-        public bool ShowStatus
+        public void ToggleBaseline()
         {
-            get => _showStatus;
-            set
-            {
-                if (_showStatus != value)
-                {
-                    _showStatus = value;
-                    OnPropertyChanged(nameof(ShowStatus));
-                }
-            }
-        }
-
-        public StatisticsSummaryViewModel()
-        {
+            if (!CanPin) return;
+            pinned = pinned == null ? latest : null;
             RefreshFromStore();
+        }
+
+        private static bool Usable(StatisticsSummaryStoreResult capture) =>
+            capture?.Status == StatisticsSummaryCaptureStatus.Success && capture.Summary?.HasData == true;
+
+        internal static string Delta(long? current, long? prior, string unit = "")
+        {
+            if (!current.HasValue || !prior.HasValue) return "-";
+            decimal difference = (decimal)current.Value - prior.Value;
+            string amount = difference.ToString("+#,0;-#,0;0") + unit;
+            if (prior.Value <= 0 || difference == 0) return amount;
+            return amount + " (" + (difference / prior.Value).ToString("+0.#%;-0.#%;0%") + ")";
         }
 
         public void RefreshFromStore()
         {
             var state = StatisticsSummaryStore.GetState();
             IsLoading = state.IsLoading;
-            ShowStatus = state.IsLoading;
-            StatusMessage = state.IsLoading ? "Loading latest statistics output..." : string.Empty;
-
-            var results = state.Results ?? Array.Empty<StatisticsSummaryStoreResult>();
+            latest = state.Results?.FirstOrDefault();
+            var prior = pinned ?? state.Results?.ElementAtOrDefault(1);
+            // A pinned capture only needs one panel until the next execution.
+            HasBaseline = Usable(prior) && !ReferenceEquals(prior.Summary, latest?.Summary);
+            var current = Usable(latest) ? latest.Summary : null;
+            var baseline = HasBaseline ? prior.Summary : null;
+            CompareReads = current?.Tables.Count > 0 && baseline?.Tables.Count > 0;
             Results.Clear();
-            Results.Add(StatisticsSummaryResultViewModel.Create("Latest result", results.ElementAtOrDefault(0), showDivider: false));
-            Results.Add(StatisticsSummaryResultViewModel.Create("Previous result", results.ElementAtOrDefault(1), showDivider: true));
+            var active = StatisticsSummaryResultViewModel.Create("Latest result", latest);
+            Results.Add(active);
+            if (HasBaseline) Results.Add(StatisticsSummaryResultViewModel.Create(ComparisonLabel, prior));
+            Status = active.TableStatusMessage ?? string.Empty;
+            if (pinned != null && !HasBaseline && current != null) Status = "Baseline pinned. Run another query to compare.";
+            SourceHint = current != null && baseline != null &&
+                (!string.Equals(current.DataSource, baseline.DataSource, StringComparison.OrdinalIgnoreCase) ||
+                 !string.Equals(current.DatabaseName, baseline.DatabaseName, StringComparison.OrdinalIgnoreCase))
+                ? "The captures come from different servers or databases. Read counts are matched by table name." : string.Empty;
+            ReadDelta = CompareReads ? Delta(current.TotalReads, baseline.TotalReads) : "-";
+            ElapsedDelta = Delta(current?.TotalElapsedMilliseconds, baseline?.TotalElapsedMilliseconds, " ms");
+            CpuDelta = Delta(current?.TotalCpuMilliseconds, baseline?.TotalCpuMilliseconds, " ms");
+
+            var rows = new System.Collections.Generic.Dictionary<string, StatisticsComparisonRow>(StringComparer.OrdinalIgnoreCase);
+            if (current != null)
+                foreach (var t in current.Tables)
+                    rows[t.TableName] = new StatisticsComparisonRow { TableName = t.TableName, Reads = t.TotalReads, Scans = t.ScanCount };
+            if (baseline != null)
+                foreach (var t in baseline.Tables)
+                {
+                    if (!rows.TryGetValue(t.TableName, out var row))
+                        rows.Add(t.TableName, row = new StatisticsComparisonRow { TableName = t.TableName });
+                    row.PriorReads = t.TotalReads;
+                    row.PriorScans = t.ScanCount;
+                }
+            if (CompareReads)
+                foreach (var row in rows.Values)
+                    row.Change = (row.Reads ?? 0L) - (row.PriorReads ?? 0L);
+            Rows = new ObservableCollection<StatisticsComparisonRow>(rows.Values.OrderByDescending(row => row.Reads)
+                .ThenByDescending(row => row.PriorReads).ThenBy(row => row.TableName));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
-
-        private void OnPropertyChanged(string propertyName)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
-        }
-
     }
 }
