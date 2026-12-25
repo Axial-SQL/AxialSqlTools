@@ -197,6 +197,7 @@
     <Compile Include="SnippetManager\SnippetManagerWindowControl.xaml.cs">
       <DependentUpon>SnippetManagerWindowControl.xaml</DependentUpon>
     </Compile>
+    <Compile Include="DataTransfer\TransferEngine.cs" />
     <Compile Include="DataTransfer\DataTransferWindow.cs" />
     <Compile Include="DataCompare\ComparisonModel.cs" />
     <Compile Include="DataCompare\ValueCodec.cs" />

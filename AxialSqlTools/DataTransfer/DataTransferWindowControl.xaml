@@ -1,13 +1,8 @@
-﻿<UserControl x:Class="AxialSqlTools.DataTransferWindowControl"
-             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
-             mc:Ignorable="d"
-             Name="MyToolWindow"
-             Background="{DynamicResource AxialThemeBackgroundBrush}"
-             Foreground="{DynamicResource AxialThemeForegroundBrush}">
+<UserControl x:Class="AxialSqlTools.DataTransferWindowControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:edit="http://icsharpcode.net/sharpdevelop/avalonedit"
+    Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -15,382 +10,147 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-
-    <Grid Background="{DynamicResource AxialThemeBackgroundBrush}">
-        <StackPanel Orientation="Vertical" >
-
-            <StackPanel Orientation="Horizontal" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-                <TextBlock Margin="5" HorizontalAlignment="Center" VerticalAlignment="Top"
-                           FontWeight="Bold" FontSize="18">
-                    Data Transfer
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid x:Name="Setup">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <WrapPanel Margin="0,0,0,8">
+                <TextBlock Text="Data Transfer" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                <ComboBox x:Name="Route" SelectedIndex="0" MinWidth="218" SelectionChanged="RouteChanged" AutomationProperties.Name="Transfer direction">
+                    <ComboBoxItem Content="SQL Server to SQL Server"/>
+                    <ComboBoxItem Content="SQL Server to PostgreSQL"/>
+                    <ComboBoxItem Content="SQL Server to MySQL"/>
+                    <ComboBoxItem Content="PostgreSQL to SQL Server"/>
+                    <ComboBoxItem Content="MySQL to SQL Server"/>
+                </ComboBox>
+                <Button Content="Saved connections..." Click="ManageClick" Margin="8,0,12,0"/>
+                <TextBlock VerticalAlignment="Center">
+                    <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/BULK-Data-Transfer" RequestNavigate="HelpClick">Help</Hyperlink>
                 </TextBlock>
-                <TextBlock Margin="10" HorizontalAlignment="Left">
-                    <Run Text="Feature description in"/>
-                    <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/BULK-Data-Transfer"
-                               RequestNavigate="WikiLink_RequestNavigate">
-                        <Run Text="Wiki"/>
-                    </Hyperlink>
-                </TextBlock>
-            </StackPanel>
-            
-            <StackPanel Orientation="Horizontal" Margin="5,0,5,5">
-                <Button Content="Edit Saved Connections" Width="180" Click="Button_EditSavedConnections_Click"/>
-            </StackPanel>
-
-            <TabControl >
-                <TabItem Header="SQL Server -> SQL Server">
-                    <Grid>
-
-                        <StackPanel Orientation="Vertical" >
-
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Select Source from Object Explorer" Click="Button_SelectSource_Click" x:Name="Button_SelectSource" Width="250" FontWeight="Bold"/>
-                                <Label Content="Source Description" x:Name="Label_SourceDescription" VerticalAlignment="Center"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Select Target from Object Explorer" x:Name="Button_SelectTarget" Click="Button_SelectTarget_Click" Width="250" FontWeight="Bold"/>
-                                <Label Content="Target Description" x:Name="Label_TargetDescription" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Source Query" FontWeight="Bold"/>
-                                <RichTextBox Height="100" x:Name="RichTextBox_SourceQuery">
-                                    <FlowDocument>
-                                        <Paragraph>
-                                            <Run Text=""/>
-                                        </Paragraph>
-                                    </FlowDocument>
-                                </RichTextBox>
-                            </StackPanel>
-
-                            <Expander Header="Additional SqlBulkCopy Options" IsExpanded="False" Margin="0,0,0,0">
-                                <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                    <!-- Checkboxes for each option -->
-                                    <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-
-                                        <CheckBox Content="KeepIdentity" Name="KeepIdentityOption" />
-                                        <CheckBox Content="CheckConstraints" Name="CheckConstraintsOption" />
-                                        <CheckBox Content="TableLock" Name="TableLockOption" />
-                                    </StackPanel>
-                                    <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                        <CheckBox Content="KeepNulls" Name="KeepNullsOption" />
-                                        <CheckBox Content="FireTriggers" Name="FireTriggersOption" />
-                                        <!--<CheckBox Content="UseInternalTransaction" Name="UseInternalTransactionOption" />-->
-                                        <CheckBox Content="AllowEncryptedValueModifications" Name="AllowEncryptedValueModificationsOption" />
-                                    </StackPanel>
-
-
-
-                                </StackPanel>
-                            </Expander>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Target Table" FontWeight="Bold"/>
-                                <TextBox Height="23" TextWrapping="Wrap" Text="" x:Name="TextBox_TargetTable"/>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Copy Data" Click="ButtonCopyData_Click"  Name="Button_CopyData" Margin="5" Width="96" FontWeight="Bold" Style="{DynamicResource AxialPrimaryButtonStyle}" />
-                                <Button Content="Cancel" Click="ButtonCancel_Click"  Name="Button_Cancel" Margin="5" Width="76" FontWeight="Bold" />
-                                <Label Content="(copy progress)" x:Name="Label_CopyProgress" FontWeight="Bold" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                        </StackPanel>
-                    </Grid>
-                </TabItem>
-                <TabItem Header="SQL Server -> PostgreSQL">
-                    <Grid>
-
-                        <StackPanel Orientation="Vertical" >
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Select Source from Object Explorer" Click="Button_SelectSourceToPsql_Click" x:Name="Button_SelectSourceToPsql" Width="250" FontWeight="Bold"/>
-                                <Label Content="Source Description" x:Name="Label_SourceDescriptionToPsql" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical" Margin="5,5,5,5">
-                                <Label Content="Target PostgreSQL Connection" x:Name="Label_TargetDescriptionToPsql" FontWeight="Bold"/>
-                                <Grid Margin="0,0,0,5">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <Label Grid.Row="0" Grid.Column="0" Content="Server" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="1" Content="Port" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="2" Content="Database" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="3" Content="Username" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="4" Content="Password" VerticalAlignment="Center" />
-
-                                    <TextBox Grid.Row="1" Grid.Column="0" Height="23" x:Name="TextBox_TargetPsqlServer" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="1" Height="23" x:Name="TextBox_TargetPsqlPort" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="2" Height="23" x:Name="TextBox_TargetPsqlDatabase" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="3" Height="23" x:Name="TextBox_TargetPsqlUsername" Margin="0,0,8,0" />
-                                    <PasswordBox Grid.Row="1" Grid.Column="4" Height="23" x:Name="PasswordBox_TargetPsqlPassword" />
-                                    <Button Grid.Row="1" Grid.Column="5" Height="23" Width="70" Margin="8,0,0,0" Content="Saved..." Click="Button_PickTargetPsql_Click" />
+            </WrapPanel>
+            <TabControl Grid.Row="1" x:Name="Tabs">
+                <TabItem Header="Source and target">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto">
+                        <Grid Margin="8" MinWidth="390">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*" MinHeight="130"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <DockPanel x:Name="SqlSourcePanel" Margin="0,0,0,8">
+                                <Button Content="Use Object Explorer" Click="SelectSource" DockPanel.Dock="Right" Margin="8,0,0,0"
+                                        ToolTip="Select the source database in SSMS Object Explorer, then click here."/>
+                                <TextBlock Text="Source" FontWeight="SemiBold" VerticalAlignment="Center" Width="78"/>
+                                <TextBlock x:Name="SqlSource" Text="Choose a SQL Server database" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                            </DockPanel>
+                            <Grid x:Name="ExternalPanel" Grid.Row="1" Margin="0,0,0,8">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <DockPanel Margin="0,0,0,4">
+                                    <Button Content="Choose saved..." Click="PickClick" DockPanel.Dock="Right"/>
+                                    <Button Content="Test connection" Click="TestClick" DockPanel.Dock="Right" Margin="0,0,6,0"/>
+                                    <TextBlock x:Name="ExternalHeading" VerticalAlignment="Center" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="74"/><ColumnDefinition Width="2*"/></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,6,0"><TextBlock Text="Server"/><TextBox x:Name="Host" TextChanged="InputChanged" AutomationProperties.Name="Server"/></StackPanel>
+                                    <StackPanel Grid.Column="1" Margin="0,0,6,0"><TextBlock Text="Port"/><TextBox x:Name="Port" TextChanged="InputChanged" AutomationProperties.Name="Port"/></StackPanel>
+                                    <StackPanel Grid.Column="2"><TextBlock Text="Database"/><TextBox x:Name="Database" TextChanged="InputChanged" AutomationProperties.Name="Database"/></StackPanel>
                                 </Grid>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Source Query" FontWeight="Bold"/>
-                                <RichTextBox Height="100" x:Name="RichTextBox_SourceQueryToPsql">
-                                    <FlowDocument>
-                                        <Paragraph>
-                                            <Run Text=""/>
-                                        </Paragraph>
-                                    </FlowDocument>
-                                </RichTextBox>
-                            </StackPanel>                            
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Target Table" FontWeight="Bold"/>
-                                <CheckBox Name="CheckBox_CreateTargetTableToPsql" Content="Create table if it does not exist"/>
-                                <CheckBox Name="CheckBox_TruncateTargetTableToPsql" Content="Clear target table before inserting new records"/>
-                                <CheckBox Name="CheckBox_SkipDataCopyToPsql" Content="Create table structure only (skip data copying)"/>
-                                <TextBox Height="23" TextWrapping="Wrap" Text="" x:Name="TextBox_TargetTableToPsql"/>
-                            </StackPanel>                          
-                            
-                            
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Copy Data" Click="ButtonToPsql_CopyData_Click"  Name="ButtonToPsql_CopyData" Margin="5" Width="96" FontWeight="Bold" Style="{DynamicResource AxialPrimaryButtonStyle}" />
-                                <Button Content="Cancel" Click="ButtonToPsql_Cancel_Click"  Name="ButtonToPsql_Cancel" Margin="5" Width="76" FontWeight="Bold" Visibility="Collapsed" />
-                                <Label Content="(copy progress)" x:Name="Label_CopyProgressToPsql" FontWeight="Bold" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                        </StackPanel>
-
-                    </Grid>
-                </TabItem>
-                <TabItem Header="SQL Server -> MySQL">
-                    <Grid>
-
-                        <StackPanel Orientation="Vertical" >
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Select Source from Object Explorer" Click="Button_SelectSourceToMySql_Click" x:Name="Button_SelectSourceToMySql" Width="250" FontWeight="Bold"/>
-                                <Label Content="Source Description" x:Name="Label_SourceDescriptionToMySql" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical" Margin="5,5,5,5">
-                                <Label Content="Target MySQL Connection" x:Name="Label_TargetDescriptionToMySql" FontWeight="Bold"/>
-                                <Grid Margin="0,0,0,5">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <Label Grid.Row="0" Grid.Column="0" Content="Server" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="1" Content="Port" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="2" Content="Database" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="3" Content="Username" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="4" Content="Password" VerticalAlignment="Center" />
-
-                                    <TextBox Grid.Row="1" Grid.Column="0" Height="23" x:Name="TextBox_TargetMySqlServer" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="1" Height="23" x:Name="TextBox_TargetMySqlPort" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="2" Height="23" x:Name="TextBox_TargetMySqlDatabase" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="3" Height="23" x:Name="TextBox_TargetMySqlUsername" Margin="0,0,8,0" />
-                                    <PasswordBox Grid.Row="1" Grid.Column="4" Height="23" x:Name="PasswordBox_TargetMySqlPassword" />
-                                    <Button Grid.Row="1" Grid.Column="5" Height="23" Width="70" Margin="8,0,0,0" Content="Saved..." Click="Button_PickTargetMySql_Click" />
+                                <Grid Grid.Row="2" Margin="0,5,0,0">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,6,0"><TextBlock Text="User name"/><TextBox x:Name="Username" TextChanged="InputChanged" AutomationProperties.Name="User name"/></StackPanel>
+                                    <StackPanel Grid.Column="1"><TextBlock Text="Password"/><PasswordBox x:Name="Password" PasswordChanged="InputChanged" AutomationProperties.Name="Password"/></StackPanel>
                                 </Grid>
+                            </Grid>
+                            <DockPanel Grid.Row="2" Margin="0,0,0,8">
+                                <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Margin="0,0,0,5">
+                                    <Run FontWeight="SemiBold" Text="Source query    "/><Run Text="Use a read-only query. Preview and transfer each run the SQL you enter."/>
+                                </TextBlock>
+                                <Thumb DockPanel.Dock="Bottom" Height="10" Cursor="SizeNS" DragDelta="ResizeQuery"
+                                       ToolTip="Drag to resize the source query" AutomationProperties.Name="Resize source query">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Grid Background="Transparent">
+                                                <Border Height="3" Width="48" Background="{DynamicResource AxialThemeSubtleBorderBrush}"/>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                                <edit:TextEditor x:Name="Query" Height="160" MinHeight="86" VerticalAlignment="Top" Style="{StaticResource AxialSqlEditorStyle}" TextChanged="QueryChanged" AutomationProperties.Name="Source SQL"/>
+                            </DockPanel>
+                            <StackPanel Grid.Row="4">
+                                <DockPanel x:Name="SqlTargetPanel" Margin="0,0,0,8">
+                                    <Button Content="Use Object Explorer" Click="SelectTarget" DockPanel.Dock="Right" Margin="8,0,0,0"
+                                            ToolTip="Select the destination database in SSMS Object Explorer, then click here."/>
+                                    <TextBlock Text="Target" FontWeight="SemiBold" VerticalAlignment="Center" Width="78"/>
+                                    <TextBlock x:Name="SqlTarget" Text="Choose a SQL Server database" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </DockPanel>
+                                <DockPanel Margin="0,0,0,6">
+                                    <TextBlock Text="Table" VerticalAlignment="Center" Width="78"/>
+                                    <TextBox x:Name="TableName" TextChanged="TableChanged" AutomationProperties.Name="Target table" ToolTip="Enter schema.table or a table name. MySQL uses the selected database."/>
+                                </DockPanel>
+                                <WrapPanel>
+                                    <TextBlock Text="Action" Width="78" VerticalAlignment="Center"/>
+                                    <ComboBox x:Name="Mode" SelectedIndex="0" MinWidth="168" SelectionChanged="ModeChanged" AutomationProperties.Name="Target action">
+                                        <ComboBoxItem Content="Append rows"/>
+                                        <ComboBoxItem Content="Replace all rows"/>
+                                        <ComboBoxItem Content="Create schema only"/>
+                                    </ComboBox>
+                                    <CheckBox x:Name="CreateMissing" Content="Create table if missing" IsChecked="True" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                                </WrapPanel>
+                                <TextBlock x:Name="ModeHint" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                                <Expander x:Name="SqlOptions" Header="SQL Server bulk copy options" Margin="0,6,0,0">
+                                    <WrapPanel Margin="4,4">
+                                        <CheckBox x:Name="KeepIdentity" Content="Keep identity" Margin="0,0,12,3"/>
+                                        <CheckBox x:Name="CheckConstraints" Content="Check constraints" Margin="0,0,12,3"/>
+                                        <CheckBox x:Name="TableLock" Content="Table lock" Margin="0,0,12,3"/>
+                                        <CheckBox x:Name="KeepNulls" Content="Keep nulls" Margin="0,0,12,3"/>
+                                        <CheckBox x:Name="FireTriggers" Content="Fire triggers" Margin="0,0,12,3"/>
+                                        <CheckBox x:Name="AllowEncrypted" Content="Allow encrypted value modifications" Margin="0,0,12,3"
+                                                  ToolTip="Use only when source and target encryption settings match. Incorrect settings can corrupt data."/>
+                                    </WrapPanel>
+                                </Expander>
                             </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Source Query" FontWeight="Bold"/>
-                                <RichTextBox Height="100" x:Name="RichTextBox_SourceQueryToMySql">
-                                    <FlowDocument>
-                                        <Paragraph>
-                                            <Run Text=""/>
-                                        </Paragraph>
-                                    </FlowDocument>
-                                </RichTextBox>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Target Table" FontWeight="Bold"/>
-                                <CheckBox Name="CheckBox_CreateTargetTableToMySql" Content="Create table if it does not exist"/>
-                                <CheckBox Name="CheckBox_TruncateTargetTableToMySql" Content="Clear target table before inserting new records"/>
-                                <CheckBox Name="CheckBox_SkipDataCopyToMySql" Content="Create table structure only (skip data copying)"/>
-                                <TextBox Height="23" TextWrapping="Wrap" Text="" x:Name="TextBox_TargetTableToMySql"/>
-                            </StackPanel>
-
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Copy Data" Click="ButtonToMySql_CopyData_Click"  Name="ButtonToMySql_CopyData" Margin="5" Width="96" FontWeight="Bold" Style="{DynamicResource AxialPrimaryButtonStyle}" />
-                                <Button Content="Cancel" Click="ButtonToMySql_Cancel_Click"  Name="ButtonToMySql_Cancel" Margin="5" Width="76" FontWeight="Bold" Visibility="Collapsed" />
-                                <Label Content="(copy progress)" x:Name="Label_CopyProgressToMySql" FontWeight="Bold" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                        </StackPanel>
-
-                    </Grid>
+                        </Grid>
+                    </ScrollViewer>
                 </TabItem>
-                <TabItem Header="PostgreSQL -> SQL Server">
-                    <Grid>
-
-                        <StackPanel Orientation="Vertical" >
-
-                            <StackPanel Orientation="Vertical" Margin="5,5,5,5">
-                                <Label Content="Source PostgreSQL Connection" x:Name="Label_SourceDescriptionFromPsql" FontWeight="Bold"/>
-                                <Grid Margin="0,0,0,5">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <Label Grid.Row="0" Grid.Column="0" Content="Server" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="1" Content="Port" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="2" Content="Database" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="3" Content="Username" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="4" Content="Password" VerticalAlignment="Center" />
-
-                                    <TextBox Grid.Row="1" Grid.Column="0" Height="23" x:Name="TextBox_SourcePsqlServer" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="1" Height="23" x:Name="TextBox_SourcePsqlPort" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="2" Height="23" x:Name="TextBox_SourcePsqlDatabase" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="3" Height="23" x:Name="TextBox_SourcePsqlUsername" Margin="0,0,8,0" />
-                                    <PasswordBox Grid.Row="1" Grid.Column="4" Height="23" x:Name="PasswordBox_SourcePsqlPassword" />
-                                    <Button Grid.Row="1" Grid.Column="5" Height="23" Width="70" Margin="8,0,0,0" Content="Saved..." Click="Button_PickSourcePsql_Click" />
-                                </Grid>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Select Target from Object Explorer" Click="Button_SelectTargetFromPsql_Click" x:Name="Button_SelectTargetFromPsql" Width="250" FontWeight="Bold"/>
-                                <Label Content="Target Description" x:Name="Label_TargetDescriptionFromPsql" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Source Query" FontWeight="Bold"/>
-                                <RichTextBox Height="100" x:Name="RichTextBox_SourceQueryFromPsql">
-                                    <FlowDocument>
-                                        <Paragraph>
-                                            <Run Text=""/>
-                                        </Paragraph>
-                                    </FlowDocument>
-                                </RichTextBox>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Target Table" FontWeight="Bold"/>
-                                <CheckBox Name="CheckBox_CreateTargetTableFromPsql" Content="Create table if it does not exist"/>
-                                <CheckBox Name="CheckBox_TruncateTargetTableFromPsql" Content="Clear target table before inserting new records"/>
-                                <CheckBox Name="CheckBox_SkipDataCopyFromPsql" Content="Create table structure only (skip data copying)"/>
-                                <TextBox Height="23" TextWrapping="Wrap" Text="" x:Name="TextBox_TargetTableFromPsql"/>
-                            </StackPanel>
-
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Copy Data" Click="ButtonFromPsql_CopyData_Click"  Name="ButtonFromPsql_CopyData" Margin="5" Width="96" FontWeight="Bold" Style="{DynamicResource AxialPrimaryButtonStyle}" />
-                                <Button Content="Cancel" Click="ButtonFromPsql_Cancel_Click"  Name="ButtonFromPsql_Cancel" Margin="5" Width="76" FontWeight="Bold" Visibility="Collapsed" />
-                                <Label Content="(copy progress)" x:Name="Label_CopyProgressFromPsql" FontWeight="Bold" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                        </StackPanel>
-
-                    </Grid>
+                <TabItem x:Name="MapTab" Header="Column mappings" IsEnabled="False">
+                    <DockPanel Margin="8">
+                        <TextBlock DockPanel.Dock="Top" Text="Edit target names as needed. Types shown apply when creating a table. Existing columns are checked by name before copying." TextWrapping="Wrap" Margin="0,0,0,8"/>
+                        <DataGrid x:Name="Mappings" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" HeadersVisibility="Column" CanUserSortColumns="False">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Source" Binding="{Binding Source}" Width="*" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="Source type" Binding="{Binding SourceType}" Width="*" IsReadOnly="True"/>
+                                <DataGridTextColumn Header="Target name" Binding="{Binding Target, UpdateSourceTrigger=PropertyChanged}" Width="*"/>
+                                <DataGridTextColumn Header="New table type" Binding="{Binding CreateType}" Width="*" IsReadOnly="True"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
                 </TabItem>
-                <TabItem Header="MySQL -> SQL Server">
-                    <Grid>
-
-                        <StackPanel Orientation="Vertical" >
-
-                            <StackPanel Orientation="Vertical" Margin="5,5,5,5">
-                                <Label Content="Source MySQL Connection" x:Name="Label_SourceDescriptionFromMySql" FontWeight="Bold"/>
-                                <Grid Margin="0,0,0,5">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="90" />
-                                        <ColumnDefinition Width="2*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="1.5*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-
-                                    <Label Grid.Row="0" Grid.Column="0" Content="Server" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="1" Content="Port" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="2" Content="Database" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="3" Content="Username" VerticalAlignment="Center" />
-                                    <Label Grid.Row="0" Grid.Column="4" Content="Password" VerticalAlignment="Center" />
-
-                                    <TextBox Grid.Row="1" Grid.Column="0" Height="23" x:Name="TextBox_SourceMySqlServer" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="1" Height="23" x:Name="TextBox_SourceMySqlPort" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="2" Height="23" x:Name="TextBox_SourceMySqlDatabase" Margin="0,0,8,0" />
-                                    <TextBox Grid.Row="1" Grid.Column="3" Height="23" x:Name="TextBox_SourceMySqlUsername" Margin="0,0,8,0" />
-                                    <PasswordBox Grid.Row="1" Grid.Column="4" Height="23" x:Name="PasswordBox_SourceMySqlPassword" />
-                                    <Button Grid.Row="1" Grid.Column="5" Height="23" Width="70" Margin="8,0,0,0" Content="Saved..." Click="Button_PickSourceMySql_Click" />
-                                </Grid>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Select Target from Object Explorer" Click="Button_SelectTargetFromMySql_Click" x:Name="Button_SelectTargetFromMySql" Width="250" FontWeight="Bold"/>
-                                <Label Content="Target Description" x:Name="Label_TargetDescriptionFromMySql" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Source Query" FontWeight="Bold"/>
-                                <RichTextBox Height="100" x:Name="RichTextBox_SourceQueryFromMySql">
-                                    <FlowDocument>
-                                        <Paragraph>
-                                            <Run Text=""/>
-                                        </Paragraph>
-                                    </FlowDocument>
-                                </RichTextBox>
-                            </StackPanel>
-
-                            <StackPanel Orientation="Vertical"  Margin="5,5,5,5">
-                                <Label Content="Target Table" FontWeight="Bold"/>
-                                <CheckBox Name="CheckBox_CreateTargetTableFromMySql" Content="Create table if it does not exist"/>
-                                <CheckBox Name="CheckBox_TruncateTargetTableFromMySql" Content="Clear target table before inserting new records"/>
-                                <CheckBox Name="CheckBox_SkipDataCopyFromMySql" Content="Create table structure only (skip data copying)"/>
-                                <TextBox Height="23" TextWrapping="Wrap" Text="" x:Name="TextBox_TargetTableFromMySql"/>
-                            </StackPanel>
-
-
-                            <StackPanel Orientation="Horizontal"  Margin="5,5,5,5">
-                                <Button Content="Copy Data" Click="ButtonFromMySql_CopyData_Click"  Name="ButtonFromMySql_CopyData" Margin="5" Width="96" FontWeight="Bold" Style="{DynamicResource AxialPrimaryButtonStyle}" />
-                                <Button Content="Cancel" Click="ButtonFromMySql_Cancel_Click"  Name="ButtonFromMySql_Cancel" Margin="5" Width="76" FontWeight="Bold" Visibility="Collapsed" />
-                                <Label Content="(copy progress)" x:Name="Label_CopyProgressFromMySql" FontWeight="Bold" VerticalAlignment="Center"/>
-                            </StackPanel>
-
-                        </StackPanel>
-
-                    </Grid>
+                <TabItem x:Name="SampleTab" Header="First 25 rows" IsEnabled="False">
+                    <DataGrid x:Name="Sample" Margin="8" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                              HeadersVisibility="Column" EnableColumnVirtualization="True" MaxColumnWidth="320" AutoGeneratingColumn="SampleColumn"/>
                 </TabItem>
             </TabControl>
-
-        </StackPanel>
-
-
-
+        </Grid>
+        <Grid Grid.Row="1" Margin="0,8,0,0">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Name="TargetSummary" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,0,0,4"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <ProgressBar Grid.Row="1" x:Name="Busy" Height="3" IsIndeterminate="True" Visibility="Collapsed"/>
+            <DockPanel Grid.Row="2" Margin="0,4,0,0">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0" VerticalAlignment="Top">
+                    <Button x:Name="PreviewButton" Content="Preview" Click="PreviewClick" Margin="0,0,6,0" ToolTip="Run the query and read up to 25 rows to preview and edit mappings."/>
+                    <Button x:Name="RunButton" Content="Copy rows" Style="{StaticResource AxialPrimaryButtonStyle}" Click="RunClick" MinWidth="104"/>
+                    <Button x:Name="CancelButton" Content="Cancel" Click="CancelClick" Visibility="Collapsed"/>
+                </StackPanel>
+                <TextBlock x:Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="78" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            </DockPanel>
+        </Grid>
     </Grid>
-
-
 </UserControl>
-
