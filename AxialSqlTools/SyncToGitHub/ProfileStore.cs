@@ -3,27 +3,51 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 
-public static class ProfileStore
+internal sealed class ProfileStore
 {
-    private static readonly string _path =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                     "AxialSqlTools", "github-sync-profiles.json");
+    private readonly string path;
+    private string loaded;
+    private bool ready;
 
-    public static List<GitHubSyncProfile> Load()
+    internal ProfileStore(string profilePath = null)
     {
-        try
-        {
-            if (!File.Exists(_path)) return new List<GitHubSyncProfile>();
-            var json = File.ReadAllText(_path);
-            return JsonConvert.DeserializeObject<List<GitHubSyncProfile>>(json);
-        }
-        catch { return new List<GitHubSyncProfile>(); }
+        path = profilePath ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "AxialSqlTools", "github-sync-profiles.json");
     }
 
-    public static void Save(IEnumerable<GitHubSyncProfile> profiles)
+    internal List<GitHubSyncProfile> Load()
     {
-        var dir = Path.GetDirectoryName(_path);
-        if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
-        File.WriteAllText(_path, JsonConvert.SerializeObject(profiles, Formatting.Indented));
+        ready = false;
+        loaded = File.Exists(path) ? File.ReadAllText(path) : null;
+        var profiles = loaded == null ? new List<GitHubSyncProfile>() :
+            JsonConvert.DeserializeObject<List<GitHubSyncProfile>>(loaded);
+        if (profiles == null || profiles.Exists(p => p == null))
+            throw new InvalidDataException("The saved profile list is incomplete.");
+        ready = true;
+        return profiles;
+    }
+
+    internal void Save(IEnumerable<GitHubSyncProfile> profiles)
+    {
+        if (!ready) throw new InvalidOperationException("Reopen the profiles before saving.");
+        var json = JsonConvert.SerializeObject(profiles, Formatting.Indented);
+        Directory.CreateDirectory(Path.GetDirectoryName(path));
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, json);
+            if (loaded == null) File.Move(temp, path);
+            else
+            {
+                if (File.ReadAllText(path) != loaded)
+                    throw new InvalidOperationException("The profiles changed on disk. Reload them before saving.");
+                File.Replace(temp, path, null);
+            }
+            loaded = json;
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
     }
 }

@@ -129,7 +129,7 @@ namespace AxialSqlTools
             catch (UnauthorizedAccessException) { }
         }
 
-        private static void WriteCsvFiles(string path, List<DataTable> tables, CancellationToken token)
+        internal static void WriteCsvFiles(string path, List<DataTable> tables, CancellationToken token)
         {
             if (tables.Count == 1)
             {

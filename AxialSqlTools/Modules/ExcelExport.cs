@@ -14,25 +14,23 @@ using System.Xml;
 
 namespace AxialSqlTools
 {
+    internal sealed class ExcelLimitException : InvalidOperationException
+    {
+        internal ExcelLimitException(string message) : base(message) { }
+    }
+
     public static class ExcelExport
     {
         private static readonly Regex SpreadsheetEscape = new Regex("_(?=x[0-9A-Fa-f]{4}_)", RegexOptions.Compiled);
 
-        private static string EncodeCellText(string text, bool rejectTruncation)
+        private static string EncodeCellText(string text)
         {
             if (string.IsNullOrEmpty(text))
                 return text;
 
             // Excel's limit applies to the text, before SpreadsheetML escaping.
             if (text.Length > 32767)
-            {
-                if (rejectTruncation)
-                    throw new InvalidOperationException("A value exceeds Excel's 32,767 characters per cell. Choose CSV or shorten the value.");
-                int length = 32767;
-                if (char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length]))
-                    length--;
-                text = text.Substring(0, length);
-            }
+                throw new ExcelLimitException("A value exceeds Excel's 32,767 characters per cell. Choose CSV or shorten the value.");
 
             // Escape just the leading underscore, including sequences sharing an underscore.
             text = SpreadsheetEscape.Replace(text, "_x005F_");
@@ -290,7 +288,34 @@ namespace AxialSqlTools
 
             string sourceQuery = includeSource ? ScriptFactoryAccess.GetActiveQueryWindowText() : string.Empty;
 
-            WriteWorkbook(dataTables, filePath, sourceQuery, excelSettings, CancellationToken.None, emailExport: false);
+            WriteFile(dataTables, filePath, sourceQuery, excelSettings, CancellationToken.None);
+        }
+
+        // A canceled export or invalid worksheet must leave a previously saved file intact.
+        internal static void WriteFile(List<DataTable> tables, string filePath, string sourceQuery,
+            SettingsManager.ExcelExportSettings settings, CancellationToken token, bool csv = false)
+        {
+            token.ThrowIfCancellationRequested();
+            string path = Path.GetFullPath(filePath);
+            string extension = csv ? (tables.Count > 1 ? ".zip" : ".csv") : ".xlsx";
+            if (!string.Equals(Path.GetExtension(path), extension, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("Choose a file with the " + extension + " extension.");
+            string temporary = Path.Combine(Path.GetDirectoryName(path), Guid.NewGuid().ToString("N") + extension);
+            bool replace = File.Exists(path);
+            try
+            {
+                if (csv)
+                {
+                    for (int i = 0; i < tables.Count; i++)
+                        tables[i].TableName = "QueryResult_" + (i + 1);
+                    EmailAttachment.WriteCsvFiles(temporary, tables, token);
+                }
+                else WriteWorkbook(tables, temporary, sourceQuery, settings, token, emailExport: false);
+                token.ThrowIfCancellationRequested();
+                if (replace) File.Replace(temporary, path, null);
+                else File.Move(temporary, path);
+            }
+            finally { File.Delete(temporary); }
         }
 
         // The caller captures the settings and any explicitly included SQL before leaving the UI thread.
@@ -316,6 +341,8 @@ namespace AxialSqlTools
                 foreach (DataTable dataTable in dataTables)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (dataTable.Rows.Count > 1048575 || dataTable.Columns.Count > 16384)
+                        throw new ExcelLimitException("The results exceed Excel's row or column limit. Choose CSV instead.");
                     WorksheetPart worksheetPart = workbookPart.AddNewPart<WorksheetPart>();
                     worksheetPart.Worksheet = new Worksheet();
 
@@ -359,7 +386,7 @@ namespace AxialSqlTools
                         Cell cell = new Cell
                         {
                             DataType = CellValues.String,
-                            CellValue = new CellValue(EncodeCellText(columnName, emailExport)),
+                            CellValue = new CellValue(EncodeCellText(columnName)),
                             StyleIndex = 4  // bold, fill, borders, etc.
                         };
                         headerRow.AppendChild(cell);
@@ -411,7 +438,7 @@ namespace AxialSqlTools
                             else
                             {
                                 cell.DataType = CellValues.String;
-                                cell.CellValue = new CellValue(EncodeCellText(value.ToString(), emailExport));
+                                cell.CellValue = new CellValue(EncodeCellText(value.ToString()));
                             }
 
                             newRow.AppendChild(cell);
@@ -494,8 +521,8 @@ namespace AxialSqlTools
                     // split on CRLF or LF
                     string[] lines = sourceQuery.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None);
 
-                    if (emailExport && lines.Length > 1048575)
-                        throw new InvalidOperationException("The source text exceeds the Excel row limit. Clear Include SQL in workbook.");
+                    if (lines.Length > 1048575)
+                        throw new ExcelLimitException("The source text exceeds the Excel row limit. Omit the source query or export results as CSV.");
 
                     foreach (string line in lines)
                     {
@@ -508,7 +535,7 @@ namespace AxialSqlTools
                         };
 
                         InlineString inlineStr = new InlineString();
-                        Text t = new Text(EncodeCellText(line, emailExport)){ Space = SpaceProcessingModeValues.Preserve };
+                        Text t = new Text(EncodeCellText(line)){ Space = SpaceProcessingModeValues.Preserve };
 
                         inlineStr.AppendChild(t);
                         cell.AppendChild(inlineStr);

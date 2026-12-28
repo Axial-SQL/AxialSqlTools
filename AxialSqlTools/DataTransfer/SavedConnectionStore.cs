@@ -13,32 +13,28 @@ namespace AxialSqlTools
 
         public static List<SettingsManager.DataTransferSavedConnection> Load()
         {
-            try
-            {
-                if (!File.Exists(PathToFile))
-                {
-                    return new List<SettingsManager.DataTransferSavedConnection>();
-                }
-
-                var json = File.ReadAllText(PathToFile);
-                return JsonConvert.DeserializeObject<List<SettingsManager.DataTransferSavedConnection>>(json)
-                       ?? new List<SettingsManager.DataTransferSavedConnection>();
-            }
-            catch
-            {
-                return new List<SettingsManager.DataTransferSavedConnection>();
-            }
+            if (!File.Exists(PathToFile)) return new List<SettingsManager.DataTransferSavedConnection>();
+            // An unreadable file must not look like a new, empty store to the editor.
+            var entries = JsonConvert.DeserializeObject<List<SettingsManager.DataTransferSavedConnection>>(File.ReadAllText(PathToFile));
+            if (entries == null || entries.Exists(entry => entry == null))
+                throw new InvalidDataException("Invalid saved connection list.");
+            return entries;
         }
 
         public static void Save(IEnumerable<SettingsManager.DataTransferSavedConnection> connections)
         {
-            var directory = Path.GetDirectoryName(PathToFile);
-            if (!Directory.Exists(directory))
+            Directory.CreateDirectory(Path.GetDirectoryName(PathToFile));
+            string temp = PathToFile + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
             {
-                Directory.CreateDirectory(directory);
+                File.WriteAllText(temp, JsonConvert.SerializeObject(connections, Formatting.Indented));
+                if (File.Exists(PathToFile)) File.Replace(temp, PathToFile, null);
+                else File.Move(temp, PathToFile);
             }
-
-            File.WriteAllText(PathToFile, JsonConvert.SerializeObject(connections, Formatting.Indented));
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
         }
     }
 }

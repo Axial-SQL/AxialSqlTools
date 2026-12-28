@@ -1,379 +1,200 @@
-﻿using Microsoft.Data.SqlClient; // Make sure you have Microsoft.Data.SqlClient
+using Microsoft.Data.SqlClient;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Data;
 using System.IO;
 using System.Linq;
-using System.Windows;
-using System.Windows.Input;
-using Newtonsoft.Json;
-using static AxialSqlTools.QueryHistoryWindowControl;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace AxialSqlTools
 {
-    public class QueryHistoryViewModel : INotifyPropertyChanged
+    // One instance per applied filter. Paging uses the last visible row as a
+    // boundary, so new executions don't push earlier records onto the next page.
+    internal sealed class QueryHistoryViewModel
     {
-        private const string QueryHistoryStorageModeTextFiles = "TextFiles";
-        private const string QueryHistoryStorageModeDisabled = "Disabled";
-        private class QueryHistoryFileEntry
+        internal const int PageSize = 100;
+        internal DateTime? From, Until;
+        internal string Server, Database, Query;
+        internal int MinimumMilliseconds;
+        internal bool FailuresOnly;
+        private static readonly string[] FailureTerms = { "fail", "error", "halted", "timeout", "timedout", "timed out" };
+        private string mode, location, connectionString;
+
+        internal sealed class Page
         {
-            public DateTime StartTime { get; set; }
-            public DateTime FinishTime { get; set; }
-            public string ElapsedTime { get; set; }
-            public long TotalRowsReturned { get; set; }
-            public string ExecResult { get; set; }
-            public string QueryText { get; set; }
-            public string DataSource { get; set; }
-            public string DatabaseName { get; set; }
-            public string LoginName { get; set; }
-            public string WorkstationId { get; set; }
+            public List<QueryHistoryRecord> Rows = new List<QueryHistoryRecord>();
+            public bool More;
+            public string Status;
+            public int Skipped;
         }
 
-        // Underlying full list (before filtering)
-        private List<QueryHistoryRecord> _allRecords;
-
-        // ObservableCollection bound to DataGrid
-        public ObservableCollection<QueryHistoryRecord> QueryHistoryRecords { get; }
-
-        private QueryHistoryRecord _selectedRecord;
-        public QueryHistoryRecord SelectedRecord
+        public async Task<Page> LoadAsync(QueryHistoryRecord after, CancellationToken token)
         {
-            get => _selectedRecord;
-            set
+            token.ThrowIfCancellationRequested();
+            if (mode == null)
             {
-                if (_selectedRecord != value)
+                mode = SettingsManager.GetQueryHistoryStorageMode() ?? "Database";
+                if (mode.Equals("TextFiles", StringComparison.OrdinalIgnoreCase))
+                    location = SettingsManager.GetQueryHistoryTextFileFolder();
+                else if (!mode.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
                 {
-                    _selectedRecord = value;
-                    OnPropertyChanged(nameof(SelectedRecord));
+                    connectionString = SettingsManager.GetQueryHistoryConnectionString();
+                    location = SettingsManager.GetQueryHistoryTableNameOrDefault();
                 }
             }
+
+            var page = new Page();
+            if (mode.Equals("Disabled", StringComparison.OrdinalIgnoreCase))
+            {
+                page.Status = "Query history is disabled. Choose a storage location in Settings.";
+                return page;
+            }
+            if (mode.Equals("TextFiles", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Directory.Exists(location)) throw new DirectoryNotFoundException("History folder unavailable. Check Query History in Settings.");
+                LoadFiles(location, after, page, token);
+            }
+            else
+            {
+                if (string.IsNullOrEmpty(connectionString))
+                    throw new InvalidOperationException("Set up the query history connection in Settings.");
+                await LoadDatabaseAsync(after, page, token).ConfigureAwait(false);
+            }
+            page.More = page.Rows.Count > PageSize;
+            if (page.More) page.Rows.RemoveRange(PageSize, page.Rows.Count - PageSize);
+            foreach (var row in page.Rows)
+            {
+                string text = row.QueryText ?? string.Empty;
+                row.QueryTextShort = text.Substring(0, Math.Min(text.Length, 240)).Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ').Trim();
+            }
+            page.Status = page.Rows.Count == 0 ? "No matching queries" : $"{page.Rows.Count:N0} queries on this page";
+            page.Status += mode.Equals("TextFiles", StringComparison.OrdinalIgnoreCase) ? "  ·  Files" : "  ·  SQL Server";
+            if (page.Skipped > 0) page.Status += $"  ·  {page.Skipped:N0} invalid records skipped";
+            return page;
         }
 
-        // ========== FILTER PROPERTIES ==========
-        private DateTime? _filterFromDate;
-        public DateTime? FilterFromDate
+        private async Task LoadDatabaseAsync(QueryHistoryRecord after, Page page, CancellationToken token)
         {
-            get => _filterFromDate;
-            set
+            using (var connection = new SqlConnection(connectionString))
+            using (var command = connection.CreateCommand())
             {
-                if (_filterFromDate != value)
+                ConfigureCommand(command, location, after);
+                await connection.OpenAsync(token).ConfigureAwait(false);
+                using (var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false))
                 {
-                    _filterFromDate = value;
-                    OnPropertyChanged(nameof(FilterFromDate));
-                }
-            }
-        }
-
-        private DateTime? _filterToDate;
-        public DateTime? FilterToDate
-        {
-            get => _filterToDate;
-            set
-            {
-                if (_filterToDate != value)
-                {
-                    _filterToDate = value;
-                    OnPropertyChanged(nameof(FilterToDate));
-                }
-            }
-        }
-
-        private string _filterServer;
-        public string FilterServer
-        {
-            get => _filterServer;
-            set
-            {
-                if (_filterServer != value)
-                {
-                    _filterServer = value;
-                    OnPropertyChanged(nameof(FilterServer));
-                }
-            }
-        }
-
-        private string _filterDatabase;
-        public string FilterDatabase
-        {
-            get => _filterDatabase;
-            set
-            {
-                if (_filterDatabase != value)
-                {
-                    _filterDatabase = value;
-                    OnPropertyChanged(nameof(FilterDatabase));
-                }
-            }
-        }
-
-        private string _filterQueryText;
-        public string FilterQueryText
-        {
-            get => _filterQueryText;
-            set
-            {
-                if (_filterQueryText != value)
-                {
-                    _filterQueryText = value;
-                    OnPropertyChanged(nameof(FilterQueryText));
-                }
-            }
-        }
-
-        // Commands
-        public ICommand RefreshCommand { get; }
-        public ICommand ClearFilterCommand { get; }
-
-        public QueryHistoryViewModel()
-        {
-            QueryHistoryRecords = new ObservableCollection<QueryHistoryRecord>();
-            RefreshCommand = new RelayCommand(RefreshData);
-            ClearFilterCommand = new RelayCommand(ClearAllFilters);
-
-            // Optionally, initialize filters to today’s date range or leave null
-            // FilterFromDate = DateTime.Today.AddDays(-7);
-            // FilterToDate = DateTime.Today;
-
-            RefreshData();
-        }
-
-        private void ClearAllFilters()
-        {
-            FilterFromDate = null;
-            FilterToDate = null;
-            FilterServer = string.Empty;
-            FilterDatabase = string.Empty;
-            FilterQueryText = string.Empty;
-            RefreshData();
-        }
-
-        private void RefreshData()
-        {
-            _allRecords = new List<QueryHistoryRecord>();
-
-            try
-            {
-                string storageMode = SettingsManager.GetQueryHistoryStorageMode();
-                if (string.Equals(storageMode, QueryHistoryStorageModeDisabled, StringComparison.OrdinalIgnoreCase))
-                {
-                    // Query history is disabled; keep the list empty.
-                }
-                else if (string.Equals(storageMode, QueryHistoryStorageModeTextFiles, StringComparison.OrdinalIgnoreCase))
-                {
-                    LoadFromTextFiles();
-                }
-                else
-                {
-                    LoadFromDatabase();
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Error loading data: " + ex.Message,
-                                "Error",
-                                MessageBoxButton.OK,
-                                MessageBoxImage.Error);
-            }
-
-            // Push into the ObservableCollection
-            QueryHistoryRecords.Clear();
-            foreach (var rec in _allRecords)
-            {
-                QueryHistoryRecords.Add(rec);
-            }
-        }
-
-        private void LoadFromDatabase()
-        {
-            string connectionString = SettingsManager.GetQueryHistoryConnectionString();
-            string qhTableName = SettingsManager.GetQueryHistoryTableNameOrDefault();
-            string sql = $@"
-                SELECT TOP 1000 
-                    [QueryID],
-                    [StartTime],
-                    [FinishTime],
-                    [ElapsedTime],
-                    [TotalRowsReturned],
-                    [ExecResult],
-                    [QueryText],
-                    [DataSource],
-                    [DatabaseName],
-                    [LoginName],
-                    [WorkstationId]
-                FROM {qhTableName} ";
-
-            // Build WHERE clauses dynamically
-            var whereClauses = new List<string>();
-            var parameters = new List<SqlParameter>();
-
-            if (FilterFromDate.HasValue)
-            {
-                whereClauses.Add("[StartTime] >= @FromDate");
-                parameters.Add(new SqlParameter("@FromDate", SqlDbType.DateTime) { Value = FilterFromDate.Value.Date });
-            }
-            if (FilterToDate.HasValue)
-            {
-                // Include the entire day for the “To” date (set time to 23:59:59)
-                DateTime endOfDay = FilterToDate.Value.Date.AddDays(1).AddSeconds(-1);
-                whereClauses.Add("[StartTime] <= @ToDate");
-                parameters.Add(new SqlParameter("@ToDate", SqlDbType.DateTime) { Value = endOfDay });
-            }
-            if (!string.IsNullOrWhiteSpace(FilterServer))
-            {
-                whereClauses.Add("[DataSource] LIKE @Server");
-                parameters.Add(new SqlParameter("@Server", SqlDbType.NVarChar, 256) { Value = "%" + FilterServer + "%" });
-            }
-            if (!string.IsNullOrWhiteSpace(FilterDatabase))
-            {
-                whereClauses.Add("[DatabaseName] LIKE @Database");
-                parameters.Add(new SqlParameter("@Database", SqlDbType.NVarChar, 256) { Value = "%" + FilterDatabase + "%" });
-            }
-            if (!string.IsNullOrWhiteSpace(FilterQueryText))
-            {
-                whereClauses.Add("[QueryText] LIKE @QueryText");
-                parameters.Add(new SqlParameter("@QueryText", SqlDbType.NVarChar) { Value = "%" + FilterQueryText + "%" });
-            }
-
-            if (whereClauses.Count > 0)
-            {
-                sql += "WHERE " + string.Join(" AND ", whereClauses) + " ";
-            }
-
-            sql += "ORDER BY [QueryID] DESC;";
-
-            using (SqlConnection conn = new SqlConnection(connectionString))
-            {
-                conn.Open();
-                using (SqlCommand cmd = new SqlCommand(sql, conn))
-                {
-                    foreach (var p in parameters)
-                        cmd.Parameters.Add(p);
-
-                    using (SqlDataReader reader = cmd.ExecuteReader())
+                    while (await reader.ReadAsync(token).ConfigureAwait(false))
                     {
-                        while (reader.Read())
+                        page.Rows.Add(new QueryHistoryRecord
                         {
-                            var record = new QueryHistoryRecord
-                            {
-                                Id = reader.GetInt32(reader.GetOrdinal("QueryID")),
-                                Date = reader.GetDateTime(reader.GetOrdinal("StartTime")),
-                                FinishTime = reader.GetDateTime(reader.GetOrdinal("FinishTime")),
-                                ElapsedTime = reader.GetString(reader.GetOrdinal("ElapsedTime")),
-                                TotalRowsReturned = reader.GetInt64(reader.GetOrdinal("TotalRowsReturned")),
-                                ExecResult = reader.GetString(reader.GetOrdinal("ExecResult")),
-                                QueryText = reader.GetString(reader.GetOrdinal("QueryText")),
-                                DataSource = reader.GetString(reader.GetOrdinal("DataSource")),
-                                DatabaseName = reader.GetString(reader.GetOrdinal("DatabaseName")),
-                                LoginName = reader.GetString(reader.GetOrdinal("LoginName")),
-                                WorkstationId = reader.GetString(reader.GetOrdinal("WorkstationId"))
-                            };
-
-                            record.QueryTextShort = BuildShortQueryText(record.QueryText);
-                            _allRecords.Add(record);
-                        }
+                            Id = reader.GetInt32(0), Date = reader.GetDateTime(1), FinishTime = reader.GetDateTime(2),
+                            ElapsedTime = reader[3].ToString(), TotalRowsReturned = reader.GetInt64(4),
+                            ExecResult = reader[5].ToString(), QueryText = reader[6].ToString(),
+                            DataSource = reader[7].ToString(), DatabaseName = reader[8].ToString(),
+                            LoginName = reader[9].ToString(), WorkstationId = reader[10].ToString()
+                        });
                     }
                 }
             }
         }
 
-        private void LoadFromTextFiles()
+        internal void ConfigureCommand(SqlCommand command, string location, QueryHistoryRecord after)
         {
-            string folder = SettingsManager.GetQueryHistoryTextFileFolder();
-            if (!Directory.Exists(folder))
+            var name = SqlObjectName.Parse(location);
+            string Quote(string part) => "[" + part.Replace("]", "]]") + "]";
+            string table = (name.DatabaseName != null ? Quote(name.DatabaseName) + "." : "")
+                + (name.SchemaName != null ? Quote(name.SchemaName) + "." : name.DatabaseName != null ? "." : "")
+                + Quote(name.ObjectName);
+            var conditions = new List<string>();
+            void Filter(string parameter, string field, string text)
             {
-                return;
+                if (string.IsNullOrEmpty(text)) return;
+                conditions.Add($"[{field}] LIKE {parameter} ESCAPE '!'");
+                command.Parameters.Add(parameter, SqlDbType.NVarChar, -1).Value =
+                    "%" + text.Replace("!", "!!").Replace("%", "!%").Replace("_", "!_").Replace("[", "![") + "%";
             }
-
-            var records = new List<QueryHistoryRecord>();
-            foreach (string filePath in Directory.GetFiles(folder, "*.jsonl", SearchOption.TopDirectoryOnly))
+            if (after != null)
             {
-                foreach (string line in File.ReadLines(filePath))
+                conditions.Add("[QueryID] < @After");
+                command.Parameters.Add("@After", SqlDbType.Int).Value = after.Id;
+            }
+            if (From.HasValue)
+            {
+                conditions.Add("[StartTime] >= @From");
+                command.Parameters.Add("@From", SqlDbType.DateTime2).Value = From.Value;
+            }
+            if (Until.HasValue)
+            {
+                conditions.Add("[StartTime] < @Until");
+                command.Parameters.Add("@Until", SqlDbType.DateTime2).Value = Until.Value;
+            }
+            if (MinimumMilliseconds > 0)
+            {
+                // DATETIME rounds a 1 ms DATEADD down to zero. Compare at millisecond precision.
+                conditions.Add("CAST([FinishTime] AS datetime2(3)) >= DATEADD(millisecond, @MinMs, CAST([StartTime] AS datetime2(3)))");
+                command.Parameters.Add("@MinMs", SqlDbType.Int).Value = MinimumMilliseconds;
+            }
+            if (FailuresOnly)
+            {
+                conditions.Add("(" + string.Join(" OR ", FailureTerms.Select(term =>
+                    "LOWER([ExecResult]) LIKE '%" + term + "%'")) + ")");
+            }
+            Filter("@Server", "DataSource", Server);
+            Filter("@Database", "DatabaseName", Database);
+            Filter("@Query", "QueryText", Query);
+            string where = conditions.Count > 0 ? "WHERE " + string.Join(" AND ", conditions) : "";
+            command.CommandText = $@"SELECT TOP ({PageSize + 1}) [QueryID], [StartTime], [FinishTime], [ElapsedTime],
+                [TotalRowsReturned], [ExecResult], [QueryText], [DataSource], [DatabaseName], [LoginName], [WorkstationId]
+                FROM {table} {where} ORDER BY [QueryID] DESC";
+        }
+
+        private static int Compare(QueryHistoryRecord left, QueryHistoryRecord right)
+        {
+            int byDate = right.Date.CompareTo(left.Date);
+            if (byDate != 0) return byDate;
+            int byFile = StringComparer.Ordinal.Compare(right.File, left.File);
+            return byFile != 0 ? byFile : right.Id.CompareTo(left.Id);
+        }
+
+        private static bool Contains(string value, string filter) =>
+            string.IsNullOrEmpty(filter) || (value ?? "").IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0;
+
+        // Files may include backfilled and out-of-order executions. Retain only
+        // the best page plus one sentinel, regardless of total history size.
+        internal void LoadFiles(string folder, QueryHistoryRecord after, Page page, CancellationToken token)
+        {
+            var matches = new SortedSet<QueryHistoryRecord>(Comparer<QueryHistoryRecord>.Create(Compare));
+            foreach (string path in Directory.EnumerateFiles(folder, "*.jsonl"))
+            {
+                int lineNumber = 0;
+                token.ThrowIfCancellationRequested();
+                using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var reader = new StreamReader(stream))
                 {
-                    if (string.IsNullOrWhiteSpace(line))
+                    string line;
+                    while ((line = reader.ReadLine()) != null)
                     {
-                        continue;
-                    }
-
-                    try
-                    {
-                        var fileEntry = JsonConvert.DeserializeObject<QueryHistoryFileEntry>(line);
-                        if (fileEntry == null)
-                        {
-                            continue;
-                        }
-
-                        var record = new QueryHistoryRecord
-                        {
-                            Date = fileEntry.StartTime,
-                            FinishTime = fileEntry.FinishTime,
-                            ElapsedTime = fileEntry.ElapsedTime ?? string.Empty,
-                            TotalRowsReturned = fileEntry.TotalRowsReturned,
-                            ExecResult = fileEntry.ExecResult ?? string.Empty,
-                            QueryText = fileEntry.QueryText ?? string.Empty,
-                            DataSource = fileEntry.DataSource ?? string.Empty,
-                            DatabaseName = fileEntry.DatabaseName ?? string.Empty,
-                            LoginName = fileEntry.LoginName ?? string.Empty,
-                            WorkstationId = fileEntry.WorkstationId ?? string.Empty
-                        };
-
-                        record.QueryTextShort = BuildShortQueryText(record.QueryText);
-                        records.Add(record);
-                    }
-                    catch
-                    {
-                        // ignore malformed lines and continue
+                        lineNumber++;
+                        token.ThrowIfCancellationRequested();
+                        if (string.IsNullOrWhiteSpace(line)) continue;
+                        QueryHistoryRecord row;
+                        try { row = JsonConvert.DeserializeObject<QueryHistoryRecord>(line); }
+                        catch (JsonException) { page.Skipped++; continue; }
+                        if (row == null || row.Date == default(DateTime)) { page.Skipped++; continue; }
+                        row.File = path;
+                        row.Id = lineNumber;
+                        if ((after != null && Compare(row, after) <= 0) || row.Date < From || row.Date >= Until
+                            || (MinimumMilliseconds > 0 && (row.FinishTime - row.Date).TotalMilliseconds < MinimumMilliseconds)
+                            || (FailuresOnly && !FailureTerms.Any(term => Contains(row.ExecResult, term)))
+                            || !Contains(row.DataSource, Server) || !Contains(row.DatabaseName, Database)
+                            || !Contains(row.QueryText, Query)) continue;
+                        matches.Add(row);
+                        if (matches.Count > PageSize + 1) matches.Remove(matches.Max);
                     }
                 }
             }
-
-            IEnumerable<QueryHistoryRecord> filtered = records;
-            if (FilterFromDate.HasValue)
-            {
-                filtered = filtered.Where(r => r.Date >= FilterFromDate.Value.Date);
-            }
-            if (FilterToDate.HasValue)
-            {
-                DateTime endOfDay = FilterToDate.Value.Date.AddDays(1).AddSeconds(-1);
-                filtered = filtered.Where(r => r.Date <= endOfDay);
-            }
-            if (!string.IsNullOrWhiteSpace(FilterServer))
-            {
-                filtered = filtered.Where(r => (r.DataSource ?? string.Empty).IndexOf(FilterServer, StringComparison.OrdinalIgnoreCase) >= 0);
-            }
-            if (!string.IsNullOrWhiteSpace(FilterDatabase))
-            {
-                filtered = filtered.Where(r => (r.DatabaseName ?? string.Empty).IndexOf(FilterDatabase, StringComparison.OrdinalIgnoreCase) >= 0);
-            }
-            if (!string.IsNullOrWhiteSpace(FilterQueryText))
-            {
-                filtered = filtered.Where(r => (r.QueryText ?? string.Empty).IndexOf(FilterQueryText, StringComparison.OrdinalIgnoreCase) >= 0);
-            }
-
-            _allRecords = filtered
-                .OrderByDescending(r => r.Date)
-                .Take(1000)
-                .Select((r, idx) =>
-                {
-                    r.Id = idx + 1;
-                    return r;
-                })
-                .ToList();
-        }
-
-        private static string BuildShortQueryText(string queryText)
-        {
-            queryText = queryText ?? string.Empty;
-            return queryText.Length > 100
-                ? queryText.Substring(0, 100)
-                : queryText;
-        }
-
-        public event PropertyChangedEventHandler PropertyChanged;
-        protected void OnPropertyChanged(string propName)
-        {
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propName));
+            page.Rows = matches.ToList();
         }
     }
 }

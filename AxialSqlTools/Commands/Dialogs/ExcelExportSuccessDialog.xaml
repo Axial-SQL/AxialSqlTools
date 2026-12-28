@@ -5,14 +5,8 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         mc:Ignorable="d"
-        Title="Export Complete"
-        SizeToContent="Height"
-        Width="560"
-        MinHeight="240"
-        MinWidth="560"
-        ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen"
-        ShowInTaskbar="False"
+        Title="Excel export" Width="555" MinWidth="380" SizeToContent="Height"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResize"
         Background="{DynamicResource AxialThemeBackgroundBrush}"
         Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <platform:DialogWindow.Resources>
@@ -22,46 +16,23 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </platform:DialogWindow.Resources>
-
-    <Grid Background="{DynamicResource AxialThemeBackgroundBrush}">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-
-        <Border Grid.Row="0" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}" Padding="10,8">
-            <TextBlock FontSize="14" FontWeight="SemiBold" Text="The data has been successfully exported." TextWrapping="Wrap" />
-        </Border>
-
-        <Grid Grid.Row="1" Margin="16,12,16,0">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
-
-            <TextBlock Grid.Row="0" Text="Saved file:" FontWeight="SemiBold" />
-
-            <Border Grid.Row="1" Margin="0,6,0,0" Padding="10"
-                    BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="4"
-                    Background="{DynamicResource AxialThemeButtonBackgroundBrush}">
-                <TextBox x:Name="FilePathText"
-                         IsReadOnly="True"
-                         BorderThickness="0"
-                         Background="Transparent"
-                         TextWrapping="Wrap"
-                         VerticalScrollBarVisibility="Auto"
-                         MinHeight="58" />
-            </Border>
-
-            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                <Button Width="110" Margin="0,0,8,0" Click="OpenInExcelButton_Click" IsDefault="True" Style="{DynamicResource AxialPrimaryButtonStyle}">Open in Excel</Button>
-                <Button Width="75" Click="OkButton_Click" IsCancel="True">OK</Button>
-            </StackPanel>
-        </Grid>
-    </Grid>
+    <StackPanel Margin="14">
+        <TextBlock Name="Summary" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
+        <ScrollViewer Margin="0,6,0,6" MaxHeight="120" VerticalScrollBarVisibility="Auto">
+            <TextBlock Name="Status" TextWrapping="Wrap"/>
+        </ScrollViewer>
+        <ProgressBar Name="Progress" Height="4" IsIndeterminate="True"
+                     Background="{DynamicResource AxialThemeSubtleBorderBrush}" Foreground="{DynamicResource AxialThemeAccentBrush}"/>
+        <TextBox Name="Destination" Margin="0,6,0,0" Padding="6,4" TextWrapping="Wrap" IsReadOnly="True"
+                 VerticalScrollBarVisibility="Auto" MaxHeight="95" AutomationProperties.Name="Export destination"/>
+        <WrapPanel HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Name="OpenResult" Content="Open" Style="{DynamicResource AxialPrimaryButtonStyle}"
+                    Padding="10,4" Click="OpenClick" Visibility="Collapsed" Margin="0,0,6,0"/>
+            <Button Name="CopyResult" Content="Copy path" Padding="10,4"
+                    Click="CopyClick" Visibility="Collapsed" Margin="0,0,6,0"/>
+            <Button Name="CsvResult" Content="Save as CSV..." Padding="10,4" Click="CsvClick"
+                    Visibility="Collapsed" Margin="0,0,6,0"/>
+            <Button Name="CloseButton" Content="Cancel" MinWidth="74" Padding="10,4" Click="CloseClick"/>
+        </WrapPanel>
+    </StackPanel>
 </platform:DialogWindow>

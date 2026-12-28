@@ -11,7 +11,7 @@ namespace AxialSqlTools
         private static readonly object _lock = new object();
         private static List<SnippetItem> _snippets = new List<SnippetItem>();
         private static Dictionary<string, SnippetItem> _snippetDictionary = new Dictionary<string, SnippetItem>(StringComparer.OrdinalIgnoreCase);
-        private static bool _loaded = false;
+        private static volatile bool _loaded;
 
         public static string SnippetFilePath
         {
@@ -45,91 +45,126 @@ namespace AxialSqlTools
             }
         }
 
+        private static string loadedJson;
+        internal static string LoadError { get; private set; }
+
         public static void ReloadSnippets()
         {
             lock (_lock)
             {
-                _snippets = LoadFromFile();
-                RebuildDictionary();
+                try
+                {
+                    string json = ReadFile();
+                    var items = json == null ? GetDefaultSnippets() : JsonConvert.DeserializeObject<List<SnippetItem>>(json);
+                    if (items == null || items.Any(item => item == null || string.IsNullOrEmpty(item.Id))
+                        || items.GroupBy(item => item.Id).Any(group => group.Count() > 1))
+                        throw new InvalidDataException("Invalid snippet file or duplicate snippet ID.");
+                    _snippets = items;
+                    loadedJson = json;
+                    LoadError = null;
+                    RebuildDictionary();
+                }
+                catch (Exception ex)
+                {
+                    // Preserve the last valid expansion dictionary and block writes
+                    // until a successful reload. Never overwrite unreadable content.
+                    LoadError = "Cannot read snippets.json. " + ex.Message;
+                }
                 _loaded = true;
             }
         }
 
-        public static void AddSnippet(SnippetItem snippet)
+        private static string ReadFile()
         {
-            EnsureLoaded();
-            lock (_lock)
-            {
-                _snippets.Add(snippet);
-                SaveToFile(_snippets);
-                RebuildDictionary();
-            }
+            try { return File.ReadAllText(SnippetFilePath); }
+            catch (FileNotFoundException) { return null; }
+            catch (DirectoryNotFoundException) { return null; }
         }
 
-        public static void UpdateSnippet(SnippetItem snippet)
+        public static void AddSnippet(SnippetItem snippet) => Store(snippet, false);
+        public static void UpdateSnippet(SnippetItem snippet) => Store(snippet, true);
+
+        private static void Store(SnippetItem snippet, bool update)
         {
-            EnsureLoaded();
             lock (_lock)
             {
-                int index = _snippets.FindIndex(s => s.Id == snippet.Id);
-                if (index >= 0)
-                {
-                    _snippets[index] = snippet;
-                    SaveToFile(_snippets);
-                    RebuildDictionary();
-                }
+                EnsureLoaded();
+                var items = new List<SnippetItem>(_snippets);
+                int index = items.FindIndex(s => s.Id == snippet.Id);
+                if (update != (index >= 0)) throw new InvalidOperationException("The snippet list changed. Reload and retry.");
+                if (string.IsNullOrWhiteSpace(snippet.Prefix) || items.Any(s => s.Id != snippet.Id &&
+                    string.Equals(s.Prefix, snippet.Prefix, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("Use a unique, nonempty prefix.");
+                if (update) items[index] = snippet;
+                else items.Add(snippet);
+                SaveAllSnippets(items);
             }
         }
 
         public static void DeleteSnippet(string id)
         {
-            EnsureLoaded();
             lock (_lock)
             {
-                _snippets.RemoveAll(s => s.Id == id);
-                SaveToFile(_snippets);
-                RebuildDictionary();
+                EnsureLoaded();
+                SaveAllSnippets(_snippets.Where(s => s.Id != id).ToList());
             }
         }
 
-        public static void ImportFromLegacyFolder(string folderPath)
+        public static int ImportFromLegacyFolder(string folderPath, out int skipped)
         {
-            if (string.IsNullOrEmpty(folderPath) || !Directory.Exists(folderPath))
-                return;
-
-            EnsureLoaded();
             lock (_lock)
             {
-                var existingPrefixes = new HashSet<string>(_snippets.Select(s => s.Prefix), StringComparer.OrdinalIgnoreCase);
-                var files = Directory.EnumerateFiles(folderPath, "*.sql");
-
-                foreach (var file in files)
+                EnsureLoaded();
+                var items = new List<SnippetItem>(_snippets);
+                var existing = new HashSet<string>(_snippets.Select(s => s.Prefix), StringComparer.OrdinalIgnoreCase);
+                skipped = 0;
+                foreach (var file in Directory.EnumerateFiles(folderPath, "*.sql"))
                 {
-                    var fi = new FileInfo(file);
-                    if (fi.Length >= 1024 * 1024)
+                    string prefix = Path.GetFileNameWithoutExtension(file);
+                    if (new FileInfo(file).Length >= 1024 * 1024 || !ValidPrefix(prefix) || existing.Contains(prefix))
+                    {
+                        skipped++;
                         continue;
-
-                    string prefix = Path.GetFileNameWithoutExtension(fi.Name);
-                    if (existingPrefixes.Contains(prefix))
+                    }
+                    string body = File.ReadAllText(file);
+                    if (string.IsNullOrWhiteSpace(body))
+                    {
+                        skipped++;
                         continue;
-
-                    string body = File.ReadAllText(fi.FullName);
-                    _snippets.Add(new SnippetItem(prefix, prefix, body));
-                    existingPrefixes.Add(prefix);
+                    }
+                    existing.Add(prefix);
+                    items.Add(new SnippetItem(prefix, prefix, body));
                 }
-
-                SaveToFile(_snippets);
-                RebuildDictionary();
+                int imported = items.Count - _snippets.Count;
+                if (imported > 0) SaveAllSnippets(items);
+                return imported;
             }
         }
 
-        public static void SaveAllSnippets(List<SnippetItem> snippets)
+        internal static bool ValidPrefix(string prefix) => !string.IsNullOrWhiteSpace(prefix)
+            && !prefix.Any(c => char.IsWhiteSpace(c) || "(),;".IndexOf(c) >= 0);
+
+        private static void SaveAllSnippets(List<SnippetItem> items)
         {
-            lock (_lock)
+            if (LoadError != null) throw new InvalidOperationException(LoadError);
+            string file = SnippetFilePath;
+            Directory.CreateDirectory(Path.GetDirectoryName(file));
+            string temp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            string json = JsonConvert.SerializeObject(items, Formatting.Indented);
+            try
             {
-                _snippets = new List<SnippetItem>(snippets);
-                SaveToFile(_snippets);
+                File.WriteAllText(temp, json);
+                if (!string.Equals(ReadFile(), loadedJson, StringComparison.Ordinal))
+                    throw new IOException("Snippets changed on disk. Copy your draft, then reload before saving.");
+                if (loadedJson == null) File.Move(temp, file);
+                else File.Replace(temp, file, null);
+                loadedJson = json;
+                _snippets = items;
                 RebuildDictionary();
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
             }
         }
 
@@ -150,43 +185,6 @@ namespace AxialSqlTools
                 {
                     _snippetDictionary[snippet.Prefix] = snippet;
                 }
-            }
-        }
-
-        private static List<SnippetItem> LoadFromFile()
-        {
-            try
-            {
-                string filePath = SnippetFilePath;
-                if (File.Exists(filePath))
-                {
-                    string json = File.ReadAllText(filePath);
-                    var snippets = JsonConvert.DeserializeObject<List<SnippetItem>>(json);
-                    if (snippets != null)
-                        return snippets;
-                }
-            }
-            catch
-            {
-            }
-
-            return GetDefaultSnippets();
-        }
-
-        private static void SaveToFile(List<SnippetItem> snippets)
-        {
-            try
-            {
-                string filePath = SnippetFilePath;
-                string folder = Path.GetDirectoryName(filePath);
-                if (!Directory.Exists(folder))
-                    Directory.CreateDirectory(folder);
-
-                string json = JsonConvert.SerializeObject(snippets, Formatting.Indented);
-                File.WriteAllText(filePath, json);
-            }
-            catch
-            {
             }
         }
 

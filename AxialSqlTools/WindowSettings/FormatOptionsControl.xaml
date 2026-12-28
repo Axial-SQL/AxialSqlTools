@@ -1,0 +1,67 @@
+<UserControl x:Class="AxialSqlTools.FormatOptionsControl"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
+        Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" MinWidth="210" MaxWidth="350"/>
+            <ColumnDefinition Width="6"/>
+            <ColumnDefinition Width="4*"/>
+        </Grid.ColumnDefinitions>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,8,0">
+                <TextBlock FontWeight="SemiBold" Text="Formatting defaults"/>
+                <CheckBox x:Name="DisregardSsmsFormatterSettings" Margin="0,6,0,4"
+                          ToolTip="Start with the original Axial defaults instead of the current SSMS settings. Axial options apply in either mode.">
+                    <TextBlock Text="Ignore SSMS formatter settings" TextWrapping="Wrap"/>
+                </CheckBox>
+                <TextBlock Margin="0,0,0,10"><Hyperlink Click="SsmsFormatterSettings_Click">View SSMS formatter settings</Hyperlink></TextBlock>
+                <WrapPanel>
+                    <Button Content="Check all" Click="CheckAllOptions_Click" Padding="7,3" Margin="0,0,4,0"/>
+                    <Button Content="Uncheck all" Click="UncheckAllOptions_Click" Padding="7,3"/>
+                </WrapPanel>
+                <TextBlock Text="Query layout" FontWeight="SemiBold" Margin="0,11,0,2"/>
+                <CheckBox x:Name="PreserveComments" Margin="0,4,0,1"><TextBlock Text="Preserve comments" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="BreakSelectFieldsAfterTopAndUnindent" Margin="0,4,0,1"><TextBlock Text="Indent fields after DISTINCT / TOP" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="FormatCaseAsMultiline" Margin="0,4,0,1"><TextBlock Text="Use multiple lines for CASE" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="UppercaseBuiltInFunctions" Margin="0,4,0,1"><TextBlock Text="Uppercase built-in functions" TextWrapping="Wrap"/></CheckBox>
+                <TextBlock Text="Joins" FontWeight="SemiBold" Margin="0,11,0,2"/>
+                <CheckBox x:Name="RemoveNewLineAfterJoin" Margin="0,4,0,1"><TextBlock Text="Remove line break after JOIN" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="AddTabAfterJoinOn" Margin="0,4,0,1"><TextBlock Text="Indent ON after JOIN" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="MoveCrossJoinToNewLine" Margin="0,4,0,1"><TextBlock Text="New line for CROSS / OUTER JOIN / APPLY" TextWrapping="Wrap"/></CheckBox>
+                <TextBlock Text="Blocks and parameters" FontWeight="SemiBold" Margin="0,11,0,2"/>
+                <CheckBox x:Name="UnindentBeginEndBlocks" Margin="0,4,0,1"><TextBlock Text="Unindent BEGIN and END" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="AddNewLineBetweenStatementsInBlocks" Margin="0,4,0,1"><TextBlock Text="Blank line between statements in blocks" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="BreakVariableDefinitionsPerLine" Margin="0,4,0,1"><TextBlock Text="One variable per line" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="BreakSprocParametersPerLine" Margin="0,4,0,1"><TextBlock Text="One EXEC parameter per line" TextWrapping="Wrap"/></CheckBox>
+                <CheckBox x:Name="BreakSprocDefinitionParametersPerLine" Margin="0,4,0,1"><TextBlock Text="One procedure parameter per line" TextWrapping="Wrap"/></CheckBox>
+            </StackPanel>
+        </ScrollViewer>
+        <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="{DynamicResource AxialThemeSubtleBorderBrush}"/>
+        <Grid Grid.Column="2" Margin="6,0,0,0">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="2*"/>
+                <RowDefinition Height="5"/>
+                <RowDefinition Height="3*"/>
+            </Grid.RowDefinitions>
+            <GroupBox Header="Source SQL">
+                <avalonedit:TextEditor x:Name="SourcePreview" Style="{StaticResource AxialSqlEditorStyle}"
+                                       WordWrap="True" IsReadOnly="True" AutomationProperties.Name="Source SQL"/>
+            </GroupBox>
+            <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                          ResizeDirection="Rows" Background="{DynamicResource AxialThemeSubtleBorderBrush}"/>
+            <GroupBox Grid.Row="2" Header="Formatted SQL">
+                <avalonedit:TextEditor x:Name="FormattedPreview" Style="{StaticResource AxialSqlEditorStyle}"
+                                       WordWrap="True" IsReadOnly="True" AutomationProperties.Name="Formatted SQL"/>
+            </GroupBox>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,199 +1,113 @@
-﻿<UserControl x:Class="AxialSqlTools.DatabaseScripterToolWindowControl"
+<UserControl x:Class="AxialSqlTools.DatabaseScripterToolWindowControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             mc:Ignorable="d"
-             d:DesignWidth="600"
-             Name="MyToolWindow"
-             Background="{DynamicResource AxialThemeBackgroundBrush}"
-             Foreground="{DynamicResource AxialThemeForegroundBrush}">
+             Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml" />
+                <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-    <Grid Margin="0" Background="{DynamicResource AxialThemeBackgroundBrush}">
-        <!-- Frame 1: Main Sync UI -->
-        <Grid Name="MainFrame" Visibility="Visible">
-            <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="0">
-                <StackPanel Orientation="Horizontal" Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-                    <TextBlock Margin="5" HorizontalAlignment="Center" VerticalAlignment="Top"
-                               FontWeight="Bold" FontSize="18">
-                        Sync to GitHub
+    <Grid Margin="10">
+        <Grid Name="MainFrame">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <WrapPanel Margin="0,0,0,6">
+                <TextBlock Text="Sync to GitHub" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,16,4"/>
+                <ComboBox Name="ProfilesComboBox" Width="220" DisplayMemberPath="ProfileName" Margin="0,0,6,4"
+                          AutomationProperties.Name="Sync profile" SelectionChanged="ProfilesComboBox_SelectionChanged"/>
+                <Button Name="NewButton" Content="New profile" Click="AddNewProfileButton_Click" Margin="0,0,6,4"/>
+                <Button Name="EditButton" Content="Edit" Click="EditProfileButton_Click" Margin="0,0,16,4"/>
+                <Button Name="RunButton" Content="Preview changes" Click="RunButton_Click" Margin="0,0,6,4"
+                        ToolTip="Read SQL Server and compare with GitHub without writing to the repository."/>
+                <Button Name="StopButton" Content="Cancel preview" Visibility="Collapsed" Click="CancelPreview" Margin="0,0,8,4"/>
+                <TextBlock VerticalAlignment="Center" Margin="5,0,0,4">
+                    <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Sync-to-GitHub" RequestNavigate="buttonWikiPage_Click">Help</Hyperlink>
+                </TextBlock>
+            </WrapPanel>
+            <Border Grid.Row="1" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}" BorderThickness="0,0,0,1" Padding="0,0,0,7">
+                <StackPanel>
+                    <TextBlock TextWrapping="Wrap" FontWeight="SemiBold">
+                        <Hyperlink Name="RepoUrlHyperlink" RequestNavigate="RepoUrlHyperlink_RequestNavigate"/>
                     </TextBlock>
-                    <TextBlock Margin="10" HorizontalAlignment="left" >
-                        <Run Text="Feature description in"/>
-				        <Hyperlink
-					        NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Sync-to-GitHub"
-					        RequestNavigate="buttonWikiPage_Click">
-				            <Run Text="Wiki"/>
-                        </Hyperlink>
-                    </TextBlock>
+                    <TextBlock Name="RepoSyncOptionsTextBlock" TextWrapping="Wrap" Margin="0,3"/>
+                    <TextBlock Name="RepoSyncDbsTextBlock" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 </StackPanel>
-
-
-
-                <StackPanel Orientation="Vertical" VerticalAlignment="Top" Margin="5">
-
-                    <!-- Profiles -->
-                    <GroupBox Margin="0,5" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <GroupBox.Header>
-                            <TextBlock Text="Profiles" FontSize="14" FontWeight="Bold"/>
-                        </GroupBox.Header>
-                        <StackPanel Orientation="Horizontal" Margin="0,4">
-                            <ComboBox Name="ProfilesComboBox"
-                                  Width="300"
-                                  ItemsSource="{Binding _profiles}"
-                                  DisplayMemberPath="ProfileName"
-                                  SelectionChanged="ProfilesComboBox_SelectionChanged"/>
-                            <Button Content="+ Add New Profile" Width="140" Margin="8,0,0,0"
-                                Click="AddNewProfileButton_Click"/>
-                            <Button Content="Edit" Width="80" Margin="8,0,0,0"
-                                Click="EditProfileButton_Click"/>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <!-- Repo Info -->
-                    <GroupBox Margin="0,5" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <GroupBox.Header>
-                            <TextBlock Text="Target Repo Info" FontSize="14" FontWeight="Bold"/>
-                        </GroupBox.Header>
-                        <StackPanel Orientation="Vertical" Margin="5">
-                            <!-- Repo URL -->
-                            <TextBlock Margin="5,2,0,0">
-                                <Hyperlink Name="RepoUrlHyperlink" RequestNavigate="RepoUrlHyperlink_RequestNavigate">
-                                    Repo: (none selected)
-                                </Hyperlink>
-                            </TextBlock>
-
-                            <!-- Sync Options -->
-                            <StackPanel Orientation="Vertical" Margin="0,5,0,0">
-                                <TextBlock Name="RepoSyncOptionsTextBlock"
-                                   Text="Sync options will appear here"
-                                   FontStyle="Italic"
-                                   Opacity="0.72"/>
-                            </StackPanel>
-                            <StackPanel Orientation="Vertical" Margin="0,5,0,0">
-                                <TextBlock Name="RepoSyncDbsTextBlock"
-                                   Text="List of databases will appear here"
-                                   FontStyle="Italic"
-                                   Opacity="0.72"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </GroupBox>
-
-                    <!-- Commit Section -->
-                    <GroupBox Margin="0,5" BorderBrush="{DynamicResource AxialThemeSubtleBorderBrush}">
-                        <GroupBox.Header>
-                            <TextBlock Text="Commit" FontSize="14" FontWeight="Bold"/>
-                        </GroupBox.Header>
-                        <StackPanel>
-                            <StackPanel Orientation="Horizontal" Margin="0,8">
-                                <TextBlock Text="Commit Msg:" Width="80"/>
-                                <TextBox Name="MessageTextBox" Width="300"
-                                         Background="{DynamicResource AxialThemeBackgroundBrush}"
-                                         Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                                         BorderBrush="{DynamicResource AxialThemeBorderBrush}"
-                                         Text="Add or update scripted objects"/>
-                                <CheckBox Name="ConfirmBeforePushing"
-                                          Content="Confirm before pushing"
-                                          Margin="10,0,0,0"/>
-                            </StackPanel>
-                            <Button Name="RunButton"
-                                    Content="Script And Commit"
-                                    Width="160" Height="40"
-                                    HorizontalAlignment="Left"
-                                    Click="RunButton_Click"/>
-                            <ProgressBar Name="OverallProgressBar"
-                                         Height="16" Minimum="0" Maximum="100"
-                                         Background="{DynamicResource AxialThemeButtonBackgroundBrush}"
-                                         Foreground="{DynamicResource AxialThemeAccentBrush}"
-                                         BorderBrush="{DynamicResource AxialThemeBorderBrush}"
-                                         Margin="0,8"/>
-                            <ListBox Name="ProgressListBox" Height="200"/>
-                        </StackPanel>
-                    </GroupBox>
-                </StackPanel>
+            </Border>
+            <TabControl Grid.Row="2" Name="DetailsTabs" Margin="0,8">
+                <TabItem Header="File changes">
+                    <Grid Margin="5">
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                        <WrapPanel Margin="0,0,0,6">
+                            <TextBlock x:Name="Summary" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                            <CheckBox x:Name="DeletesOnly" Content="Deletions only" VerticalAlignment="Center" Click="ChangeFilter"/>
+                        </WrapPanel>
+                        <DataGrid Grid.Row="1" Name="Changes" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                  HeadersVisibility="Column" EnableRowVirtualization="True" AutomationProperties.Name="Files in this commit">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Action" Width="100" Binding="{Binding Action}"/>
+                                <DataGridTextColumn Header="Repository path" Width="Auto" MinWidth="320" Binding="{Binding Path}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <TextBlock Name="EmptyMessage" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Margin="12,30,12,8" TextWrapping="Wrap" IsHitTestVisible="False"/>
+                    </Grid>
+                </TabItem>
+                <TabItem Header="Databases"><ListBox Name="DatabaseList" AutomationProperties.Name="Resolved database names"/></TabItem>
+                <TabItem Header="Activity"><ListBox Name="ProgressListBox" AutomationProperties.Name="Sync activity"/></TabItem>
+            </TabControl>
+            <StackPanel Grid.Row="3">
+                <CheckBox Name="AllowDeletes" Visibility="Collapsed" Margin="0,0,0,6" Click="ApprovalChanged" FontWeight="SemiBold"/>
+                <WrapPanel>
+                    <Label Content="Commit message" Target="{Binding ElementName=MessageTextBox}"/>
+                    <TextBox Name="MessageTextBox" Text="Update SQL Server scripts" Width="248" Padding="5,3" VerticalContentAlignment="Center"/>
+                    <Button Name="CommitButton" Content="Commit reviewed changes..." Click="CommitClick"
+                            Style="{DynamicResource AxialPrimaryButtonStyle}" Margin="8,0,0,0"/>
+                </WrapPanel>
+            </StackPanel>
+            <StackPanel Grid.Row="4" Margin="0,8,0,0">
+                <ProgressBar Name="OverallProgressBar" Height="4" Minimum="0" Maximum="100" Visibility="Collapsed"/>
+                <TextBlock Name="Status" TextWrapping="Wrap" Margin="0,4,0,0"/>
             </StackPanel>
         </Grid>
-
-        <!-- Frame 2: Profile Editor -->
-        <Grid Name="ProfileEditorFrame" Visibility="Collapsed" Background="{DynamicResource AxialThemeBackgroundBrush}">
-            <StackPanel Margin="10">
-                <TextBlock Text="Edit Sync Profile" FontWeight="Bold" FontSize="16"/>
-                <TextBox Name="ProfileNameTextBox" Margin="0,10,0,0"
-                         Background="{DynamicResource AxialThemeBackgroundBrush}"
-                         Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                         BorderBrush="{DynamicResource AxialThemeBorderBrush}" />
-
-                <TextBlock Text="Repository Details:" Margin="0,10,0,0" FontWeight="SemiBold"/>
-
-                <StackPanel Orientation="Vertical" Margin="0,5,0,0">
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Text="Owner:" Width="80" VerticalAlignment="Center"/>
-                        <TextBox Name="RepoOwnerTextBox" Width="250"
-                                 Background="{DynamicResource AxialThemeBackgroundBrush}"
-                                 Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                                 BorderBrush="{DynamicResource AxialThemeBorderBrush}"/>
+        <ScrollViewer Name="ProfileEditorFrame" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="720" HorizontalAlignment="Left" Margin="4">
+                <TextBlock FontWeight="SemiBold" FontSize="16" Text="Sync profile"/>
+                <Label Target="{Binding ElementName=ProfileNameTextBox}" Content="Name"/>
+                <TextBox Name="ProfileNameTextBox" Padding="4"/>
+                <GroupBox Header="GitHub destination" Margin="0,10,0,0" Padding="8">
+                    <StackPanel>
+                        <UniformGrid Columns="3">
+                            <StackPanel Margin="0,0,8,0"><Label Target="{Binding ElementName=RepoOwnerTextBox}" Content="Owner"/><TextBox Name="RepoOwnerTextBox" Padding="4"/></StackPanel>
+                            <StackPanel Margin="0,0,8,0"><Label Target="{Binding ElementName=RepoNameTextBox}" Content="Repository"/><TextBox Name="RepoNameTextBox" Padding="4"/></StackPanel>
+                            <StackPanel><Label Target="{Binding ElementName=RepoBranchTextBox}" Content="Branch"/><TextBox Name="RepoBranchTextBox" Padding="4"/></StackPanel>
+                        </UniformGrid>
+                        <Label Target="{Binding ElementName=RepoTokenBox}" Content="Personal access token"/>
+                        <PasswordBox Name="RepoTokenBox" Padding="4"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Text="Repo Name:" Width="80" VerticalAlignment="Center"/>
-                        <TextBox Name="RepoNameTextBox" Width="250"
-                                 Background="{DynamicResource AxialThemeBackgroundBrush}"
-                                 Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                                 BorderBrush="{DynamicResource AxialThemeBorderBrush}"/>
+                </GroupBox>
+                <GroupBox Header="SQL Server source" Margin="0,10,0,10" Padding="8">
+                    <StackPanel>
+                        <WrapPanel><Button Content="Use Object Explorer" Click="SetProfileServerConnection_Click" Margin="0,0,8,3"/>
+                            <TextBlock Name="ProfileConnectionInfoTextBox" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        </WrapPanel>
+                        <Label Target="{Binding ElementName=ListOfDatabasesTextBox}" Content="Databases"/>
+                        <TextBox Name="ListOfDatabasesTextBox" Padding="4"/>
+                        <TextBlock TextWrapping="Wrap" Text="Separate names with commas. Use USER_DATABASES, ALL_DATABASES or a % pattern. Use brackets for literal names and a minus sign to exclude. Example: USER_DATABASES, -[Test DB]." Margin="0,5,0,8"/>
+                        <CheckBox Name="ExportServerParamsCheckBox" Content="Configuration and linked servers" Margin="0,3"/>
+                        <CheckBox Name="ExportJobsCheckBox" Content="SQL Agent jobs, categories, alerts and operators" Margin="0,3"/>
+                        <CheckBox Name="ExportLoginsCheckBox" Content="Server logins" Margin="0,3"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Text="Branch:" Width="80" VerticalAlignment="Center"/>
-                        <TextBox Name="RepoBranchTextBox" Width="250"
-                                 Background="{DynamicResource AxialThemeBackgroundBrush}"
-                                 Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                                 BorderBrush="{DynamicResource AxialThemeBorderBrush}"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Text="Token:" Width="80" VerticalAlignment="Center"/>
-                        <PasswordBox Name="RepoTokenBox" Width="250"
-                                     Background="{DynamicResource AxialThemeBackgroundBrush}"
-                                     Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                                     BorderBrush="{DynamicResource AxialThemeBorderBrush}"/>
-                    </StackPanel>
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                    <Button Content="Set Connection" Click="SetProfileServerConnection_Click"/>
-                    <TextBlock Text="Connection Info:" Name="ProfileConnectionInfoTextBox"/>
-                </StackPanel>
-                
-                <CheckBox Name="ExportServerParamsCheckBox" Content="Export SQL Server Configuration Values" Margin="0,10,0,0"/>
-                <CheckBox Name="ExportJobsCheckBox" Content="Export SQL Server Agent Parameters - Jobs, Operators, Alerts" Margin="0,10,0,0"/>
-                <CheckBox Name="ExportLoginsCheckBox" Content="Export Logins and Permissions" Margin="0,10,0,0"/>
-
-                <StackPanel Orientation="Vertical" Margin="0,5,0,0">
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Text="Databases:" Width="80" VerticalAlignment="Center"/>
-                        <TextBox Name="ListOfDatabasesTextBox" Width="400"
-                                 Background="{DynamicResource AxialThemeBackgroundBrush}"
-                                 Foreground="{DynamicResource AxialThemeForegroundBrush}"
-                                 BorderBrush="{DynamicResource AxialThemeBorderBrush}"/>                        
-                    </StackPanel>
-                </StackPanel>
-                <StackPanel Orientation="Vertical" Margin="0,5,0,0">
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <TextBlock Text="Use Ola Hallengren keywords such as ALL_DATABASES, USER_DATABASES, etc."/>                       
-                    </StackPanel>
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" Margin="0,15,0,0">
-                    <Button Content="Save Profile" Click="SaveProfile_Click"/>
-                    <Button Content="Cancel" Click="CancelProfileEdit_Click" Margin="10,0,0,0"/>
-                    <Button Content="Delete Profile" Click="DeleteProfile_Click" Margin="10,0,0,0"
-                            Style="{DynamicResource AxialDangerButtonStyle}"/>
-                </StackPanel>
+                </GroupBox>
+                <WrapPanel>
+                    <Button Content="Validate and save" Click="SaveProfile_Click" Style="{DynamicResource AxialPrimaryButtonStyle}" Margin="0,0,6,3"/>
+                    <Button Content="Cancel" Click="CancelProfileEdit_Click" Margin="0,0,20,3"/>
+                    <Button Name="DeleteButton" Content="Delete profile..." Click="DeleteProfile_Click" Style="{DynamicResource AxialDangerButtonStyle}" Margin="0,0,0,3"/>
+                </WrapPanel>
             </StackPanel>
-        </Grid>
-
+        </ScrollViewer>
     </Grid>
 </UserControl>

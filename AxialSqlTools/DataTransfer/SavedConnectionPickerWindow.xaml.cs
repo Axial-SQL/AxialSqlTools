@@ -1,39 +1,47 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Input;
+using Saved = AxialSqlTools.SettingsManager.DataTransferSavedConnection;
 
 namespace AxialSqlTools
 {
     public partial class SavedConnectionPickerWindow : Microsoft.VisualStudio.PlatformUI.DialogWindow
     {
-        private readonly ToolWindowThemeController themeController;
-        public SettingsManager.DataTransferSavedConnection SelectedConnection { get; private set; }
+        private readonly ToolWindowThemeController theme;
+        private readonly List<Saved> entries;
+        public Saved SelectedConnection { get; private set; }
 
-        public SavedConnectionPickerWindow(IEnumerable<SettingsManager.DataTransferSavedConnection> connections, string title)
+        public SavedConnectionPickerWindow(IEnumerable<Saved> connections, string title)
         {
             InitializeComponent();
-            themeController = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
-
+            theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
+            Closed += (s, e) => theme.Dispose();
+            Loaded += (s, e) => Search.Focus();
             HeaderTextBlock.Text = title;
-            ConnectionsListBox.ItemsSource = connections.ToList();
+            entries = connections.ToList();
+            SearchChanged(null, null);
         }
 
-        private void SelectButton_Click(object sender, RoutedEventArgs e)
+        private void SearchChanged(object sender, RoutedEventArgs e)
         {
-            if (ConnectionsListBox.SelectedItem is SettingsManager.DataTransferSavedConnection selected)
-            {
-                SelectedConnection = selected;
-                DialogResult = true;
-            }
-            else
-            {
-                MessageBox.Show("Select a saved connection.", "Saved Connections");
-            }
+            if (entries == null) return;
+            var results = SavedConnectionManagerWindow.Filter(entries, Search.Text);
+            Connections.ItemsSource = results;
+            Connections.SelectedIndex = results.Count == 1 ? 0 : -1;
+            SelectButton.IsEnabled = Connections.SelectedItem != null;
+            Status.Text = entries.Count == 0 ? "Add a connection in Saved connections." :
+                results.Count == 0 ? "No matching connections." : $"{results.Count} matches";
         }
 
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        private void Selected(object sender, RoutedEventArgs e) => SelectButton.IsEnabled = Connections.SelectedItem != null;
+        private void RowDoubleClick(object sender, MouseButtonEventArgs e) => SelectClick(sender, e);
+
+        private void SelectClick(object sender, RoutedEventArgs e)
         {
-            DialogResult = false;
+            if (!(Connections.SelectedItem is Saved selected)) return;
+            SelectedConnection = selected;
+            DialogResult = true;
         }
     }
 }

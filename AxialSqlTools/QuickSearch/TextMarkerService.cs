@@ -74,9 +74,10 @@ public class TextMarkerService : DocumentColorizingTransformer, IBackgroundRende
     {
         foreach (var marker in markers.FindOverlappingSegments(line))
         {
+            if (marker.StartOffset >= line.EndOffset || marker.EndOffset <= line.Offset) continue;
             ChangeLinePart(
-                marker.StartOffset,
-                marker.EndOffset,
+                Math.Max(line.Offset, marker.StartOffset),
+                Math.Min(line.EndOffset, marker.EndOffset),
                 element =>
                 {
                     if (marker.ForegroundColor.HasValue)

@@ -1,21 +1,19 @@
 ﻿namespace AxialSqlTools
 {
     using Microsoft.Data.SqlClient;
-    using Newtonsoft.Json.Linq;
     using System;
     using System.Diagnostics;
-    using System.Diagnostics.CodeAnalysis;
     using System.IO;
-    using System.IO.Compression;
+    using System.Linq;
+    using System.Threading.Tasks;
+    using System.Windows.Controls.Primitives;
     using System.Net.Http;
-    using System.Text;
     using System.Threading;
     using System.Windows;
     using System.Windows.Controls;
     using System.Collections.ObjectModel;
     using System.Windows.Media;
     using System.Windows.Navigation;
-    using Microsoft.VisualBasic;
     using static AxialSqlTools.AxialSqlToolsPackage;
 
     /// <summary>
@@ -29,31 +27,19 @@
 
         private string _queryHistoryConnectionString;
         private bool _settingsLoaded;
-        private bool _authorizingGoogleSheets;
-        private int _authorizationVersion;
+        private CancellationTokenSource authorization;
+        private readonly System.Collections.Generic.HashSet<TabItem> changed =
+            new System.Collections.Generic.HashSet<TabItem>();
+        private CancellationTokenSource transfer;
+        private TemplateDownload reviewed;
         private string _savedGitHubToken = string.Empty;
         private SettingsManager.GoogleSheetsSettings _googleSheetsDraft;
+        private SettingsManager.GoogleSheetsSettings _googleSheetsAtLoad;
+        private SettingsManager.SnippetSettings _snippetsAtLoad;
         private readonly ToolWindowThemeController _themeController;
         private bool updateResultSubscribed;
         private ObservableCollection<SettingsManager.ConnectionColorRule> _connectionColorRules;
 
-        private string tsqlFormatExample = @"while (1=0) 
-begin -- inline comment
-select distinct top 10
-    c.CustomerID, getDate(),
-    CASE WHEN o.TotalAmount > 1000 THEN 'High' ELSE 'Low' END AS OrderSize
-FROM Customers c
-JOIN Orders o ON c.CustomerID = o.CustomerID CROSS JOIN Regions r
-WHERE c.IsActive = 1; /* multi-line 
-comment */
-SELECT dbo.func(p.ProductID), p.ProductName FROM Products p; EXEC dbo.test @a = 0, @b = 1;
-end
-if 1=0 begin select 1; declare @a int, @b varchar(10) = ''
-end
-go
-create procedure dbo.test @a int, @b int = 0
-as select 1;
-";
         /// <summary>
         /// Initializes a new instance of the <see cref="SettingsWindowControl"/> class.
         /// </summary>
@@ -68,11 +54,13 @@ as select 1;
 
             this.Loaded += UserControl_Loaded;
             this.Unloaded += UserControl_Unloaded;
-
-            SourceQueryPreview.Text = tsqlFormatExample;
-
-            formatTSqlExample();
-
+            SettingsTabs.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(FieldTextChanged), true);
+            SettingsTabs.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler(OptionClicked), true);
+            SettingsTabs.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(SelectionChanged), true);
+            SMTP_Password.PasswordChanged += PasswordChanged;
+            GoogleSheetsClientSecret.PasswordChanged += PasswordChanged;
+            Formatter.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(FormatterOptionChanged));
+            Formatter.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(FormatterOptionChanged));
         }
 
         private void UserControl_Loaded(object sender, System.Windows.RoutedEventArgs e)
@@ -85,6 +73,113 @@ as select 1;
         private void UserControl_Unloaded(object sender, System.Windows.RoutedEventArgs e)
         {
             UnsubscribeFromUpdateResultChanges();
+            transfer?.Cancel();
+            CancelAuthorization(sender, e);
+        }
+
+        private void SearchSettings(object sender, TextChangedEventArgs e)
+        {
+            if (SettingsTabs == null) return;
+            var words = SettingsSearch.Text.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            TabItem first = null;
+            foreach (TabItem item in SettingsTabs.Items)
+            {
+                if (item.Tag == null) continue; // Only the categories exposed by this release.
+                string keywords = item.Header + " " + item.Tag;
+                bool match = words.All(word => keywords.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0);
+                item.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+                if (match && first == null) first = item;
+            }
+            if (!(SettingsTabs.SelectedItem is TabItem selected) || selected.Visibility != Visibility.Visible)
+                SettingsTabs.SelectedItem = first;
+            SettingsTabs.Visibility = first == null ? Visibility.Collapsed : Visibility.Visible;
+            NoMatches.Visibility = first == null ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void ClearSearch(object sender, RoutedEventArgs e)
+        {
+            SettingsSearch.Clear();
+            SettingsSearch.Focus();
+        }
+
+        private void FieldTextChanged(object sender, TextChangedEventArgs e)
+        {
+            // Generated cells can be rebound while scrolling. Only an edit should mark the grid dirty.
+            if (e.OriginalSource is TextBox box && !box.IsReadOnly && box != SampleServer && box != SampleDatabase &&
+                (box.IsKeyboardFocusWithin || !string.IsNullOrEmpty(box.Name)))
+                MarkDirty();
+        }
+
+        private void PasswordChanged(object sender, RoutedEventArgs e) => MarkDirty();
+
+        private void FormatterOptionChanged(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource is CheckBox) MarkDirty();
+        }
+
+        private void OptionClicked(object sender, RoutedEventArgs e)
+        {
+            if (e.OriginalSource is CheckBox option && option != OverwriteTemplates) MarkDirty();
+        }
+
+        private void SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (e.OriginalSource is ComboBox) MarkDirty();
+            if (e.OriginalSource == SettingsTabs) UpdateButtons();
+        }
+
+        private void MarkDirty(TabItem category = null)
+        {
+            if (!_settingsLoaded) return;
+            category = category ?? SettingsTabs.SelectedItem as TabItem;
+            if (category == null) return;
+            if (changed.Add(category)) category.Header = category.Header + " *";
+            if (category == ColorSettingsTab) MatchSummary.Text = "";
+            SaveStatus.Text = "Unsaved changes";
+            UpdateButtons();
+        }
+
+        private void ClearChanged(TabItem category)
+        {
+            if (changed.Remove(category)) category.Header = category.Header.ToString().TrimEnd(' ', '*');
+        }
+
+        private void UpdateButtons()
+        {
+            SaveAllButton.IsEnabled = _settingsLoaded && changed.Count > 0 && authorization == null;
+            DiscardButton.IsEnabled = changed.Count > 0 && transfer == null && authorization == null;
+            RevertCategoryButton.IsEnabled = DiscardButton.IsEnabled && changed.Contains(SettingsTabs.SelectedItem as TabItem);
+        }
+
+        private void RevertCategory(object sender, RoutedEventArgs e)
+        {
+            var category = SettingsTabs.SelectedItem as TabItem;
+            if (category == null || !changed.Contains(category)) return;
+            _settingsLoaded = false;
+            try
+            {
+                LoadCategories(category);
+                ClearChanged(category);
+                SaveStatus.Text = changed.Count == 0 ? "Category restored" : "Other categories have unsaved changes";
+            }
+            catch (Exception ex) { SaveStatus.Text = "Unable to restore this category. " + ex.Message; }
+            finally { _settingsLoaded = true; UpdateButtons(); }
+        }
+
+        private void ClearMatch(object sender, RoutedEventArgs e)
+        {
+            if (MatchSummary != null) MatchSummary.Text = "";
+        }
+
+        private void TestRules(object sender, RoutedEventArgs e)
+        {
+            ConnectionColorRulesListView.CommitEdit(DataGridEditingUnit.Cell, true);
+            ConnectionColorRulesListView.CommitEdit(DataGridEditingUnit.Row, true);
+            var color = GridAccess.FindMatchingConnectionColor(SampleServer.Text.Trim(), SampleDatabase.Text.Trim(),
+                _connectionColorRules, out int position);
+            MatchSummary.Text = color.HasValue
+                ? "Rule " + position + " wins. Tab and status bar color " + _connectionColorRules[position - 1].StatusBarColor
+                : "No enabled rule matches this server and database.";
         }
 
         private void SubscribeToUpdateResultChanges()
@@ -112,9 +207,7 @@ as select 1;
         private void ApplyThemeBrushResources()
         {
             ToolWindowThemeResources.ApplySharedTheme(this);
-            SqlEditorSupport.ApplyTheme(SourceQueryPreview, this);
-            SqlEditorSupport.ApplyTheme(FormattedQueryPreview, this);
-            SqlEditorSupport.ApplyTheme(QueryHistoryCreateScript, this);
+            SqlEditorSupport.ApplyTheme(QueryHistoryCreateScript, this, useHostColors: true);
 
             ApplyGoogleSheetsAuthorizationBrush();
         }
@@ -137,32 +230,32 @@ as select 1;
             GoogleSheetsRefreshTokenLabel.Foreground = GetThemedStatusBrush(isAuthorized);
         }
 
-        private void LoadSavedSettings()
+        private void LoadCategories(TabItem only = null)
         {
-            _authorizationVersion++;
-            _settingsLoaded = false;
-            SaveAllButton.IsEnabled = false;
-            try
+            if (only == null || only == GeneralTab)
             {
-
                 var generalSettings = SettingsManager.GetGeneralSettings();
                 UseTransactionWarning.IsChecked = generalSettings.useTransactionWarning;
                 UseAlwaysEncryptedWarning.IsChecked = generalSettings.useAlwaysEncryptedWarning;
                 UsePreciseExecutionTime.IsChecked = generalSettings.usePreciseExecutionTime;
                 AlignNumericValuesToRight.IsChecked = generalSettings.alignNumericValuesToRight;
                 SelectQuotedStringOnDoubleClick.IsChecked = generalSettings.selectQuotedStringOnDoubleClick;
-
+            }
+            if (only == null || only == TemplatesTab)
+            {
+                ResetDownload();
                 ScriptFolder.Text = SettingsManager.GetTemplatesFolder();
                 UpdateTemplatesFolderStatus();
-
-                var snippetSettings = SettingsManager.GetSnippetSettings();
-                UseSnippets.IsChecked = snippetSettings.useSnippets;
-                SnippetFolder.Text = snippetSettings.snippetFolder;
-                SnippetReplaceMode.SelectedValue = snippetSettings.replaceKey.ToString();
+            }
+            if (only == null || only == SnippetsTab)
+            {
+                DisplaySnippets(SettingsManager.GetSnippetSettings());
                 var asteriskSettings = SettingsManager.GetAsteriskExpansionSettings();
                 UseAsteriskExpansion.IsChecked = asteriskSettings.useAsteriskExpansion;
                 AsteriskExpansionTriggerMode.SelectedValue = asteriskSettings.triggerKey.ToString();
-
+            }
+            if (only == null || only == HistoryTab)
+            {
                 _queryHistoryConnectionString = SettingsManager.GetQueryHistoryConnectionString();
                 QueryHistoryTableName.Text = SettingsManager.GetQueryHistoryTableName();
                 QueryHistoryTextFilesInfo.Text = SettingsManager.GetQueryHistoryTextFileFolder();
@@ -171,7 +264,9 @@ as select 1;
                 UpdateQueryHistoryConnectionDetails();
 
                 RefreshQueryHistoryCreateScript();
-
+            }
+            if (only == null || only == SmtpSettingsTab)
+            {
                 MyEmailAddress.Text = SettingsManager.GetMyEmail();
 
                 SettingsManager.SmtpSettings smtpSettings = SettingsManager.GetSmtpSettings();
@@ -181,22 +276,13 @@ as select 1;
                 SMTP_UserName.Text = smtpSettings.Username;
                 SMTP_Password.Password = smtpSettings.Password;
                 SMTP_EnableSSL.IsChecked = smtpSettings.EnableSsl;
-
-                var tsqlCodeFormatSettings = SettingsManager.GetTSqlCodeFormatSettings();
-                DisregardSsmsFormatterSettings.IsChecked = tsqlCodeFormatSettings.disregardSsmsFormatterSettings;
-                PreserveComments.IsChecked = tsqlCodeFormatSettings.preserveComments;
-                RemoveNewLineAfterJoin.IsChecked = tsqlCodeFormatSettings.removeNewLineAfterJoin;
-                AddTabAfterJoinOn.IsChecked = tsqlCodeFormatSettings.addTabAfterJoinOn;
-                MoveCrossJoinToNewLine.IsChecked = tsqlCodeFormatSettings.moveCrossJoinToNewLine;
-                FormatCaseAsMultiline.IsChecked = tsqlCodeFormatSettings.formatCaseAsMultiline;
-                AddNewLineBetweenStatementsInBlocks.IsChecked = tsqlCodeFormatSettings.addNewLineBetweenStatementsInBlocks;
-                BreakSprocParametersPerLine.IsChecked = tsqlCodeFormatSettings.breakSprocParametersPerLine;
-                UppercaseBuiltInFunctions.IsChecked = tsqlCodeFormatSettings.uppercaseBuiltInFunctions;
-                UnindentBeginEndBlocks.IsChecked = tsqlCodeFormatSettings.unindentBeginEndBlocks;
-                BreakVariableDefinitionsPerLine.IsChecked = tsqlCodeFormatSettings.breakVariableDefinitionsPerLine;  
-                BreakSprocDefinitionParametersPerLine.IsChecked = tsqlCodeFormatSettings.breakSprocDefinitionParametersPerLine;
-                BreakSelectFieldsAfterTopAndUnindent.IsChecked = tsqlCodeFormatSettings.breakSelectFieldsAfterTopAndUnindent;
-
+            }
+            if (only == null || only == FormatTab)
+            {
+                Formatter.LoadOptions(SettingsManager.GetTSqlCodeFormatSettings(), FormatOptionsControl.Example);
+            }
+            if (only == null || only == ExcelTab)
+            {
                 // Excel export settings
                 var excelSettings = SettingsManager.GetExcelExportSettings();
                 ExcelExportIncludeSourceQuery.IsChecked = excelSettings.includeSourceQuery;
@@ -204,26 +290,48 @@ as select 1;
                 ExcelExportBoolsAsNumbers.IsChecked = excelSettings.exportBoolsAsNumbers;
                 ExcelExportDefaultDirectory.Text = excelSettings.defaultDirectory;
                 ExcelExportDefaultFilename.Text = excelSettings.defaultFileName;
-
+            }
+            if (only == null || only == SheetsTab)
+            {
+                CancelAuthorization(this, null);
                 var googleSettings = SettingsManager.GetGoogleSheetsSettings();
-                _googleSheetsDraft = googleSettings;
+                _googleSheetsAtLoad = _googleSheetsDraft = googleSettings;
                 GoogleSheetsIncludeSourceQuery.IsChecked = googleSettings.includeSourceQuery;
                 GoogleSheetsExportBoolsAsNumbers.IsChecked = googleSettings.exportBoolsAsNumbers;
                 GoogleSheetsDefaultSpreadsheetName.Text = googleSettings.defaultSpreadsheetName;
                 GoogleSheetsClientId.Text = googleSettings.clientId;
                 GoogleSheetsClientSecret.Password = googleSettings.clientSecret;
                 UpdateGoogleSheetsStatus(googleSettings.refreshToken);
-
+            }
+            if (only == null || only == ExecutionTab)
+            {
                 WarnWhenRunningFatalAction.IsChecked = SettingsManager.GetWarnWhenRunningFatalAction();
+            }
+            if (only == null || only == UpdatesTab)
+            {
                 EnableUpdateChecks.IsChecked = SettingsManager.GetEnableUpdateChecks();
                 UpdateUpdateStatus();
-
+            }
+            if (only == null || only == ColorSettingsTab)
+            {
                 LoadConnectionColorRules();
                 NewRuleServerPattern.Clear();
                 NewRuleDatabasePattern.Clear();
                 NewRuleColorPreview.Background = new SolidColorBrush(Color.FromRgb(0xFF, 0x44, 0x44));
-                SourceQueryPreview.Text = tsqlFormatExample;
-                formatTSqlExample();
+                MatchSummary.Text = "";
+            }
+        }
+
+        private void LoadSavedSettings()
+        {
+            foreach (var item in changed.ToArray()) ClearChanged(item);
+            SaveStatus.Text = string.Empty;
+            _settingsLoaded = false;
+            SaveAllButton.IsEnabled = false;
+            try
+            {
+
+                LoadCategories();
                 _settingsLoaded = true;
 
             }
@@ -245,7 +353,7 @@ as select 1;
                 // No credential has been saved, or Credential Manager is unavailable.
             }
             _savedGitHubToken = GitHubToken.Password;
-            SaveAllButton.IsEnabled = _settingsLoaded && !_authorizingGoogleSheets;
+            UpdateButtons();
 
         }
 
@@ -276,30 +384,116 @@ as select 1;
 
         }
 
-        private void buttonDownloadAxialScripts_Click(object sender, RoutedEventArgs e)
+        private void TemplateLocationChanged(object sender, TextChangedEventArgs e)
         {
-            string repoUrl = "https://github.com/Axial-SQL/AxialSqlTools/archive/main.zip";
-            string targetFolderPath = "AxialSqlTools-main/query-library"; // Relative path inside the zip
-            string targetPath = SettingsManager.GetTemplatesFolder();
+            if (TransferReview == null) return;
+            ResetDownload();
+            TemplatesFolderStatus.Visibility = Visibility.Collapsed;
+        }
 
-            try
+        private void ResetDownload()
+        {
+            reviewed = null;
+            TransferReview.Visibility = Visibility.Collapsed;
+            TemplateFiles.ItemsSource = null;
+            TemplateStatus.Text = string.Empty;
+            OverwriteTemplates.IsChecked = false;
+        }
+
+        private void SetTransferBusy(bool busy)
+        {
+            TemplateLocation.IsEnabled = ReviewTemplates.IsEnabled = TransferReview.IsEnabled = !busy;
+            CancelTransfer.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            UpdateButtons();
+        }
+
+        private void CancelTransfer_Click(object sender, RoutedEventArgs e) => transfer?.Cancel();
+
+        private async void ReviewTemplates_Click(object sender, RoutedEventArgs e)
+        {
+            if (transfer != null) return;
+            ResetDownload();
+            string folder = ScriptFolder.Text.Trim();
+            using (var request = new CancellationTokenSource())
             {
-                // Download the repo zip
-                string tempZipPath = DownloadGitHubRepoZip(repoUrl);
-
-                // Extract the specific folder from the zip
-                ExtractSpecificFolderFromZip(tempZipPath, targetFolderPath, targetPath);
-
-                MessageBox.Show("Axial SQL Tool Query Library has been downloaded", "Done");
-
+                transfer = request;
+                SetTransferBusy(true);
+                TemplateStatus.Text = "Downloading the query library for review...";
+                try
+                {
+                    if (string.IsNullOrEmpty(folder) || !Path.IsPathRooted(folder))
+                        throw new ArgumentException("Choose a full path for the templates folder.");
+                    using (var client = new HttpClient { MaxResponseContentBufferSize = 64 * 1024 * 1024 })
+                    {
+                        client.DefaultRequestHeaders.UserAgent.ParseAdd("AxialSqlTools/1.0");
+                        using (var response = await client.GetAsync("https://github.com/Axial-SQL/AxialSqlTools/archive/main.zip", request.Token))
+                        {
+                            response.EnsureSuccessStatusCode();
+                            using (var stream = await response.Content.ReadAsStreamAsync())
+                                reviewed = await Task.Run(() => TemplateDownload.Review(stream, folder, request.Token), request.Token);
+                        }
+                    }
+                    request.Token.ThrowIfCancellationRequested();
+                    TemplateFiles.ItemsSource = reviewed.Summary.ToArray();
+                    TemplateStatus.Text = $"{reviewed.Count} scripts for {reviewed.Destination}  |  {reviewed.Conflicts} existing files skipped by default.";
+                    OverwriteTemplates.Visibility = reviewed.Conflicts > 0 ? Visibility.Visible : Visibility.Collapsed;
+                    TransferReview.Visibility = Visibility.Visible;
+                }
+                catch (OperationCanceledException) when (request.IsCancellationRequested)
+                {
+                    TemplateStatus.Text = "Review canceled. No files written.";
+                }
+                catch (Exception ex) { TemplateStatus.Text = "Could not review scripts. " + ex.Message; }
+                finally { transfer = null; SetTransferBusy(false); }
             }
-            catch (Exception ex)
+        }
+
+        private async void InstallTemplates_Click(object sender, RoutedEventArgs e)
+        {
+            if (transfer != null || reviewed == null) return;
+            var plan = reviewed;
+            bool replace = OverwriteTemplates.IsChecked == true;
+            ResetDownload();
+            using (var request = new CancellationTokenSource())
             {
-                MessageBox.Show(
-                    string.Format(System.Globalization.CultureInfo.CurrentUICulture, "An error occurred: '{0}'", ex.Message),
-                    "Error");
+                transfer = request;
+                SetTransferBusy(true);
+                TemplateStatus.Text = "Installing scripts...";
+                var progress = new Progress<int>(written =>
+                {
+                    if (transfer == request) TemplateStatus.Text = $"Installed {written} scripts...";
+                });
+                try
+                {
+                    int written = await Task.Run(() => plan.Install(replace, progress, request.Token), request.Token);
+                    TemplateStatus.Text = $"Installed {written} scripts in {plan.Destination}  |  {plan.Count - written} skipped. Refresh Templates to reload the menu.";
+                    TemplatesFolderStatus.Visibility = Visibility.Collapsed;
+                }
+                catch (OperationCanceledException) { TemplateStatus.Text = "Canceled. Completed scripts were kept."; }
+                catch (Exception ex) { TemplateStatus.Text = "Installation stopped. Completed scripts were kept. " + ex.Message; }
+                finally { transfer = null; SetTransferBusy(false); }
             }
+        }
 
+        private void DisplaySnippets(SettingsManager.SnippetSettings settings)
+        {
+            _snippetsAtLoad = settings;
+            UseSnippets.IsChecked = settings.useSnippets;
+            SnippetFolder.Text = settings.snippetFolder;
+            SnippetReplaceMode.SelectedValue = settings.replaceKey.ToString();
+        }
+
+        // Snippet Manager can save the same section while this tab stays open.
+        // Apply only fields changed here, retaining its cursor marker and other edits.
+        private SettingsManager.SnippetSettings MergeSnippetChanges()
+        {
+            var latest = SettingsManager.GetSnippetSettings();
+            bool enabled = UseSnippets.IsChecked.GetValueOrDefault();
+            var trigger = GetSelectedSnippetReplaceKey();
+            if (enabled != _snippetsAtLoad.useSnippets) latest.useSnippets = enabled;
+            if (trigger != _snippetsAtLoad.replaceKey) latest.replaceKey = trigger;
+            if (SnippetFolder.Text != _snippetsAtLoad.snippetFolder) latest.snippetFolder = SnippetFolder.Text;
+            return latest;
         }
 
         private SettingsManager.SnippetReplaceKey GetSelectedSnippetReplaceKey()
@@ -310,7 +504,7 @@ as select 1;
                 return key;
             }
 
-            return SettingsManager.SnippetReplaceKey.Enter;
+            return _snippetsAtLoad.replaceKey;
         }
 
         private SettingsManager.SnippetReplaceKey GetSelectedAsteriskExpansionTriggerKey()
@@ -324,62 +518,14 @@ as select 1;
             return SettingsManager.SnippetReplaceKey.Tab;
         }
 
-        static string DownloadGitHubRepoZip(string url)
-        {
-            using (HttpClient client = new HttpClient())
-            {              
-                // Mimic a browser's User-Agent string
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.3");
-                client.DefaultRequestHeaders.Accept.ParseAdd("text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8");
-                client.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en-US,en;q=0.5");
-
-                string tempPath = Path.GetTempFileName() + ".zip";
-                byte[] data = client.GetByteArrayAsync(url).GetAwaiter().GetResult();
-                File.WriteAllBytes(tempPath, data);
-                return tempPath;
-            }
-        }
-
-        static void ExtractSpecificFolderFromZip(string zipPath, string folderPath, string destinationPath)
-        {
-            using (ZipArchive archive = ZipFile.OpenRead(zipPath))
-            {
-                foreach (ZipArchiveEntry entry in archive.Entries)
-                {
-                    if (entry.FullName.StartsWith(folderPath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        string path = Path.Combine(destinationPath, entry.FullName.Substring(folderPath.Length + 1));
-
-                        // Create subdirectory structure in destination, if needed
-                        if (entry.FullName.EndsWith("/"))
-                        {
-                            Directory.CreateDirectory(path);
-                        }
-                        else
-                        {
-                            // Ensure directory exists
-                            Directory.CreateDirectory(Path.GetDirectoryName(path));
-                            // Check if file exists to avoid IOException
-                            if (File.Exists(path))
-                            {
-                                File.Delete(path); // Delete the file if it exists.
-                            }
-                            entry.ExtractToFile(path, true);
-                        }
-                    }
-                }
-            }
-            // Delete the temporary zip file after extraction
-            File.Delete(zipPath);
-        }
-
         private void SaveAllSettings_Click(object sender, RoutedEventArgs e)
         {
-            if (!_settingsLoaded || _authorizingGoogleSheets)
+            if (!_settingsLoaded || authorization != null)
                 return;
 
             if (!int.TryParse(SMTP_Port.Text, out int smtpPort) || smtpPort < 1 || smtpPort > 65535)
             {
+                SettingsSearch.Clear();
                 SettingsTabs.SelectedItem = SmtpSettingsTab;
                 MessageBox.Show("Enter an SMTP port between 1 and 65535.", "Invalid settings",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -388,10 +534,33 @@ as select 1;
                 return;
             }
 
-            var snippets = SettingsManager.GetSnippetSettings();
-            snippets.useSnippets = UseSnippets.IsChecked.GetValueOrDefault();
-            snippets.snippetFolder = SnippetFolder.Text;
-            snippets.replaceKey = GetSelectedSnippetReplaceKey();
+            bool pendingRule = !string.IsNullOrWhiteSpace(NewRuleServerPattern.Text) || !string.IsNullOrWhiteSpace(NewRuleDatabasePattern.Text);
+            var blankRule = _connectionColorRules.FirstOrDefault(r => string.IsNullOrWhiteSpace(r.ServerNamePattern)
+                && string.IsNullOrWhiteSpace(r.DatabaseNamePattern));
+            if (pendingRule || blankRule != null)
+            {
+                SettingsSearch.Clear();
+                SettingsTabs.SelectedItem = ColorSettingsTab;
+                if (blankRule != null)
+                {
+                    ConnectionColorRulesListView.SelectedItem = blankRule;
+                    ConnectionColorRulesListView.ScrollIntoView(blankRule);
+                }
+                SaveStatus.Text = pendingRule ? "Add or clear the pending color rule before saving."
+                    : "Enter a server or database pattern for the selected rule, or remove it.";
+                return;
+            }
+
+            var snippets = MergeSnippetChanges();
+            var google = BuildGoogleSheetsSettings();
+            // An in-flight export can rotate the refresh token. A fresh authorization
+            // made in this tab is explicit and must take precedence over a rotation.
+            if (ReferenceEquals(_googleSheetsAtLoad, _googleSheetsDraft))
+            {
+                var latest = SettingsManager.GetGoogleSheetsSettings();
+                if (latest.clientId == google.clientId && latest.clientSecret == google.clientSecret)
+                    google.refreshToken = latest.refreshToken;
+            }
 
             var settings = new SettingsManager.WindowSettings
             {
@@ -422,7 +591,7 @@ as select 1;
                     Password = SMTP_Password.Password,
                     EnableSsl = SMTP_EnableSSL.IsChecked.GetValueOrDefault()
                 },
-                CodeFormat = BuildCodeFormatSettings(),
+                CodeFormat = Formatter.ReadOptions(),
                 ExcelExport = new SettingsManager.ExcelExportSettings
                 {
                     includeSourceQuery = ExcelExportIncludeSourceQuery.IsChecked.GetValueOrDefault(),
@@ -431,7 +600,7 @@ as select 1;
                     defaultDirectory = ExcelExportDefaultDirectory.Text,
                     defaultFileName = ExcelExportDefaultFilename.Text
                 },
-                GoogleSheets = BuildGoogleSheetsSettings(),
+                GoogleSheets = google,
                 ConnectionColorRules = new System.Collections.Generic.List<SettingsManager.ConnectionColorRule>(_connectionColorRules),
                 WarnWhenRunningFatalAction = WarnWhenRunningFatalAction.IsChecked == true,
                 EnableUpdateChecks = EnableUpdateChecks.IsChecked.GetValueOrDefault(true)
@@ -440,7 +609,8 @@ as select 1;
             if (!SaveSettings(() => SettingsManager.SaveWindowSettings(settings)))
                 return;
 
-            _googleSheetsDraft = settings.GoogleSheets;
+            DisplaySnippets(settings.Snippets);
+            _googleSheetsAtLoad = _googleSheetsDraft = settings.GoogleSheets;
             UpdateGoogleSheetsStatus(_googleSheetsDraft.refreshToken);
             UpdateTemplatesFolderStatus();
             RefreshQueryHistoryCreateScript();
@@ -465,7 +635,9 @@ as select 1;
                 }
             }
 
-            SavedMessage();
+            foreach (var item in changed.ToArray()) ClearChanged(item);
+            SaveStatus.Text = "Settings saved";
+            UpdateButtons();
         }
 
         private void DiscardChanges_Click(object sender, RoutedEventArgs e)
@@ -500,17 +672,11 @@ as select 1;
             TemplatesFolderStatus.Visibility = available ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private void SavedMessage()
-        {
-            MessageBox.Show(
-                "All settings have been saved.",
-                "Settings saved");
-        }
-
         private void buttonWikiPage_Click(object sender, RequestNavigateEventArgs e)
         {
-            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
             e.Handled = true;
+            try { Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); }
+            catch (Exception ex) { SaveStatus.Text = "Unable to open documentation. " + ex.Message; }
         }
 
         private void button_CheckUpdates_Click(object sender, RoutedEventArgs e)
@@ -538,58 +704,85 @@ as select 1;
             }
         }
 
-        private async void button_AuthorizeGoogleSheets_Click(object sender, RoutedEventArgs e)
+        private void button_AuthorizeGoogleSheets_Click(object sender, RoutedEventArgs e)
         {
-            if (_authorizingGoogleSheets) return;
+            if (authorization != null) return;
             var settings = BuildGoogleSheetsSettings();
-            int authorizationVersion = _authorizationVersion;
-
             if (!settings.HasClientConfiguration())
             {
-                MessageBox.Show("Client ID and Client Secret are required before authorizing Google Sheets.", "Google Sheets", MessageBoxButton.OK, MessageBoxImage.Warning);
+                GoogleSheetsRefreshTokenLabel.Text = "Enter the client ID and secret first.";
+                GoogleSheetsRefreshTokenLabel.Foreground = GetThemedStatusBrush(false);
                 return;
             }
-
-            _authorizingGoogleSheets = true;
-            button_AuthorizeGoogleSheets.IsEnabled = false;
-            SaveAllButton.IsEnabled = false;
             try
             {
-                string authorizationUrl = GoogleSheetsExport.BuildAuthorizationUrl(settings);
-                Process.Start(new ProcessStartInfo(authorizationUrl) { UseShellExecute = true });
-
-                string authorizationCode = Interaction.InputBox("Paste the authorization code provided by Google after granting access.", "Google Sheets Authorization");
-                if (string.IsNullOrWhiteSpace(authorizationCode))
-                {
-                    return;
-                }
-
-                var authResult = await GoogleSheetsExport.ExchangeAuthorizationCodeAsync(settings, authorizationCode.Trim(), CancellationToken.None);
-
-                if (authorizationVersion != _authorizationVersion
-                    || !string.Equals(settings.clientId, GoogleSheetsClientId.Text, StringComparison.Ordinal)
-                    || !string.Equals(settings.clientSecret, GoogleSheetsClientSecret.Password, StringComparison.Ordinal))
-                    return;
-
-                if (!string.IsNullOrWhiteSpace(authResult.RefreshToken))
-                {
-                    settings.refreshToken = authResult.RefreshToken;
-                }
-
-                _googleSheetsDraft = settings;
-                UpdateGoogleSheetsStatus(settings.refreshToken);
-                if (!string.IsNullOrWhiteSpace(settings.refreshToken))
-                    GoogleSheetsRefreshTokenLabel.Text = "Authorized (click Save to keep changes)";
+                string address = GoogleSheetsExport.BuildAuthorizationUrl(settings);
+                Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+                AuthorizationCode.Clear();
+                AuthorizationPanel.Visibility = Visibility.Visible;
+                AuthorizationCode.Focus();
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Authorization failed: {ex.Message}", "Google Sheets", MessageBoxButton.OK, MessageBoxImage.Error);
+                GoogleSheetsRefreshTokenLabel.Text = "Unable to open the browser. " + ex.Message;
+                GoogleSheetsRefreshTokenLabel.Foreground = GetThemedStatusBrush(false);
             }
-            finally
+        }
+
+        private void CancelAuthorization(object sender, RoutedEventArgs e)
+        {
+            authorization?.Cancel();
+            AuthorizationCode.Clear();
+            AuthorizationPanel.Visibility = Visibility.Collapsed;
+        }
+
+        private async void VerifyAuthorization(object sender, RoutedEventArgs e)
+        {
+            if (authorization != null) return;
+            var settings = BuildGoogleSheetsSettings();
+            string code = AuthorizationCode.Password.Trim();
+            if (code.Length == 0)
             {
-                _authorizingGoogleSheets = false;
-                button_AuthorizeGoogleSheets.IsEnabled = true;
-                SaveAllButton.IsEnabled = _settingsLoaded;
+                AuthorizationCode.Focus();
+                return;
+            }
+            using (var request = new CancellationTokenSource())
+            {
+                authorization = request;
+                UpdateButtons();
+                button_AuthorizeGoogleSheets.IsEnabled = CompleteAuthorization.IsEnabled = AuthorizationCode.IsEnabled = false;
+                GoogleSheetsRefreshTokenLabel.Text = "Verifying code...";
+                GoogleSheetsRefreshTokenLabel.SetResourceReference(TextBlock.ForegroundProperty, "AxialThemeForegroundBrush");
+                try
+                {
+                    var authResult = await GoogleSheetsExport.ExchangeAuthorizationCodeAsync(settings, code, request.Token);
+                    request.Token.ThrowIfCancellationRequested();
+                    if (string.IsNullOrWhiteSpace(authResult.RefreshToken))
+                        throw new InvalidOperationException("Google did not return a refresh token. Authorize the app again.");
+
+                    settings.refreshToken = authResult.RefreshToken;
+                    _googleSheetsDraft = settings;
+                    MarkDirty(SheetsTab);
+                    UpdateGoogleSheetsStatus(settings.refreshToken);
+                    GoogleSheetsRefreshTokenLabel.Text = "Authorized. Save to keep changes.";
+                    AuthorizationPanel.Visibility = Visibility.Collapsed;
+                }
+                catch (OperationCanceledException) when (request.IsCancellationRequested)
+                {
+                    UpdateGoogleSheetsStatus(BuildGoogleSheetsSettings().refreshToken);
+                }
+                catch (Exception ex)
+                {
+                    GoogleSheetsRefreshTokenLabel.Text = "Authorization failed. " + ex.Message;
+                    GoogleSheetsRefreshTokenLabel.Foreground = GetThemedStatusBrush(false);
+                }
+                finally
+                {
+                    AuthorizationCode.Clear();
+                    authorization = null;
+                    button_AuthorizeGoogleSheets.IsEnabled = CompleteAuthorization.IsEnabled = AuthorizationCode.IsEnabled = true;
+                    UpdateButtons();
+                }
             }
         }
 
@@ -611,6 +804,7 @@ as select 1;
 
         private void GoogleSheetsCredentialsChanged(object sender, RoutedEventArgs e)
         {
+            if (AuthorizationPanel != null) CancelAuthorization(sender, e);
             if (_settingsLoaded)
                 UpdateGoogleSheetsStatus(BuildGoogleSheetsSettings().refreshToken);
         }
@@ -629,21 +823,22 @@ as select 1;
             }
         }
 
-        private void Hyperlink_RequestNavigateFormatQueryWiki(object sender, RequestNavigateEventArgs e)
-        {
-            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
-            e.Handled = true;
-        }
-
         private void Button_SelectDatabaseFromObjectExplorer_Click(object sender, RoutedEventArgs e)
         {
 
-            var ci = ScriptFactoryAccess.GetCurrentConnectionInfo();
-
-            _queryHistoryConnectionString = ci.FullConnectionString;
-
-            UpdateQueryHistoryConnectionDetails();
-
+            try
+            {
+                var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
+                if (string.IsNullOrWhiteSpace(ci?.FullConnectionString))
+                {
+                    SaveStatus.Text = "Select the target database in Object Explorer first.";
+                    return;
+                }
+                _queryHistoryConnectionString = ci.FullConnectionString;
+                MarkDirty();
+                UpdateQueryHistoryConnectionDetails();
+            }
+            catch (Exception ex) { SaveStatus.Text = "Unable to read the selected connection. " + ex.Message; }
         }
 
         private void BrowseButton_Click(object sender, RoutedEventArgs e)
@@ -726,87 +921,13 @@ as select 1;
 
         private void Button_OpenQueryHistoryFolder_Click(object sender, RoutedEventArgs e)
         {
-            string folderPath = SettingsManager.GetQueryHistoryTextFileFolder();
-            Directory.CreateDirectory(folderPath);
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = folderPath,
-                UseShellExecute = true
-            });
-        }
-
-        private SettingsManager.TSqlCodeFormatSettings BuildCodeFormatSettings()
-        {
-            return new SettingsManager.TSqlCodeFormatSettings
-            {
-                disregardSsmsFormatterSettings = DisregardSsmsFormatterSettings.IsChecked.GetValueOrDefault(false),
-                preserveComments = PreserveComments.IsChecked.GetValueOrDefault(false),
-                removeNewLineAfterJoin = RemoveNewLineAfterJoin.IsChecked.GetValueOrDefault(false),
-                addTabAfterJoinOn = AddTabAfterJoinOn.IsChecked.GetValueOrDefault(false),
-                moveCrossJoinToNewLine = MoveCrossJoinToNewLine.IsChecked.GetValueOrDefault(false),
-                formatCaseAsMultiline = FormatCaseAsMultiline.IsChecked.GetValueOrDefault(false),
-                addNewLineBetweenStatementsInBlocks = AddNewLineBetweenStatementsInBlocks.IsChecked.GetValueOrDefault(false),
-                breakSprocParametersPerLine = BreakSprocParametersPerLine.IsChecked.GetValueOrDefault(false),
-                uppercaseBuiltInFunctions = UppercaseBuiltInFunctions.IsChecked.GetValueOrDefault(false),
-                unindentBeginEndBlocks = UnindentBeginEndBlocks.IsChecked.GetValueOrDefault(false),
-                breakVariableDefinitionsPerLine = BreakVariableDefinitionsPerLine.IsChecked.GetValueOrDefault(false),
-                breakSprocDefinitionParametersPerLine = BreakSprocDefinitionParametersPerLine.IsChecked.GetValueOrDefault(false),
-                breakSelectFieldsAfterTopAndUnindent = BreakSelectFieldsAfterTopAndUnindent.IsChecked.GetValueOrDefault(false)
-            };
-
-        }
-
-        private void SsmsFormatterSettings_Click(object sender, RoutedEventArgs e)
-        {
-            using (var dialog = new SsmsFormatterSettingsDialog(
-                DisregardSsmsFormatterSettings.IsChecked == true))
-            {
-                // The shell supplies the SSMS owner and the correct modal state.
-                dialog.ShowModal();
-            }
-        }
-
-        private int _formatterPreviewRequest;
-        private bool _formatterPreviewDisregardSsmsSettings;
-        private System.Threading.Tasks.Task<SsmsFormatterContext> _formatterPreviewContextTask;
-
-        private async void formatTSqlExample()
-        {
-            // Checked events can fire while InitializeComponent is still building the controls.
-            if (SourceQueryPreview == null || FormattedQueryPreview == null
-                || BreakSelectFieldsAfterTopAndUnindent == null || DisregardSsmsFormatterSettings == null) return;
-            int request = ++_formatterPreviewRequest;
             try
             {
-                string source = SourceQueryPreview.Text;
-                var settings = BuildCodeFormatSettings();
-                // Coalesce checkbox events raised together when settings are loaded/discarded.
-                if (_formatterPreviewContextTask == null || _formatterPreviewContextTask.IsCompleted
-                    || _formatterPreviewDisregardSsmsSettings != settings.disregardSsmsFormatterSettings)
-                {
-                    _formatterPreviewDisregardSsmsSettings = settings.disregardSsmsFormatterSettings;
-                    _formatterPreviewContextTask = SsmsFormatterHost.CreateAsync(null,
-                        System.Threading.CancellationToken.None, settings.disregardSsmsFormatterSettings);
-                }
-                var formatter = await _formatterPreviewContextTask;
-                if (request != _formatterPreviewRequest) return;
-                FormattedQueryPreview.Text = TSqlFormatter.FormatCode(source, settings, formatter.Parser, formatter.Generator);
+                string folderPath = SettingsManager.GetQueryHistoryTextFileFolder();
+                Directory.CreateDirectory(folderPath);
+                Process.Start(new ProcessStartInfo(folderPath) { UseShellExecute = true });
             }
-            catch (Exception ex)
-            {
-                if (request == _formatterPreviewRequest)
-                    FormattedQueryPreview.Text = "Preview unavailable: " + ex.Message;
-            }
-        }
-
-        private void formatSetting_Checked(object sender, RoutedEventArgs e)
-        {
-            formatTSqlExample();
-        }
-
-        private void formatSetting_Unchecked(object sender, RoutedEventArgs e)
-        {
-            formatTSqlExample();
+            catch (Exception ex) { SaveStatus.Text = "Unable to open the history folder. " + ex.Message; }
         }
 
         private static string DefaultQueryHistoryTableName => "[dbo].[QueryHistory]";
@@ -824,7 +945,6 @@ as select 1;
 
         private string GenerateQueryHistoryCreateTableScript(string tableName)
         {
-            // Deterministic index names for display-only purposes
             string indexNameGuid = Guid.NewGuid().ToString();
 
             return $@"
@@ -882,19 +1002,21 @@ END
 
         private string PickColor(string currentHex)
         {
-            var dialog = new System.Windows.Forms.ColorDialog();
-            try
+            using (var dialog = new System.Windows.Forms.ColorDialog())
             {
-                dialog.Color = System.Drawing.ColorTranslator.FromHtml(currentHex);
-            }
-            catch { }
-            dialog.FullOpen = true;
+                try
+                {
+                    dialog.Color = System.Drawing.ColorTranslator.FromHtml(currentHex);
+                }
+                catch { }
+                dialog.FullOpen = true;
 
-            if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
-            {
-                return System.Drawing.ColorTranslator.ToHtml(dialog.Color);
+                if (dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                {
+                    return System.Drawing.ColorTranslator.ToHtml(dialog.Color);
+                }
+                return null;
             }
-            return null;
         }
 
         private void NewRuleColorPreview_Click(object sender, RoutedEventArgs e)
@@ -922,7 +1044,7 @@ END
             NewRuleColorPreview_Click(sender, (RoutedEventArgs)e);
         }
 
-        private void RuleColorPreview_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private void RuleColorPreview_Click(object sender, RoutedEventArgs e)
         {
             if (sender is FrameworkElement fe && fe.DataContext is SettingsManager.ConnectionColorRule rule)
             {
@@ -931,6 +1053,7 @@ END
                 {
                     rule.StatusBarColor = picked;
                     ConnectionColorRulesListView.Items.Refresh();
+                    MarkDirty();
                 }
             }
         }
@@ -963,27 +1086,27 @@ END
                 IsEnabled = true
             });
 
-            NewRuleServerPattern.Text = "";
-            NewRuleDatabasePattern.Text = "";
+            ClearNewRule(sender, e);
+            ConnectionColorRulesListView.SelectedIndex = _connectionColorRules.Count - 1;
+            ConnectionColorRulesListView.ScrollIntoView(ConnectionColorRulesListView.SelectedItem);
+            MarkDirty();
         }
 
-        private void ButtonEditColorRule_Click(object sender, RoutedEventArgs e)
+        private void ClearNewRule(object sender, RoutedEventArgs e)
         {
-            if (ConnectionColorRulesListView.SelectedItem is SettingsManager.ConnectionColorRule selectedRule)
-            {
-                NewRuleServerPattern.Text = selectedRule.ServerNamePattern;
-                NewRuleDatabasePattern.Text = selectedRule.DatabaseNamePattern;
+            NewRuleServerPattern.Clear();
+            NewRuleDatabasePattern.Clear();
+        }
 
-                try
-                {
-                    var color = System.Drawing.ColorTranslator.FromHtml(selectedRule.StatusBarColor);
-                    NewRuleColorPreview.Background = new SolidColorBrush(
-                        System.Windows.Media.Color.FromRgb(color.R, color.G, color.B));
-                }
-                catch { }
-
-                _connectionColorRules.Remove(selectedRule);
-            }
+        private void MoveRule(object sender, RoutedEventArgs e)
+        {
+            int from = ConnectionColorRulesListView.SelectedIndex;
+            int to = from + (((Button)sender).Tag as string == "-1" ? -1 : 1);
+            if (from < 0 || to < 0 || to >= _connectionColorRules.Count) return;
+            _connectionColorRules.Move(from, to);
+            ConnectionColorRulesListView.SelectedIndex = to;
+            ConnectionColorRulesListView.ScrollIntoView(_connectionColorRules[to]);
+            MarkDirty();
         }
 
         private void ButtonRemoveColorRule_Click(object sender, RoutedEventArgs e)
@@ -991,6 +1114,7 @@ END
             if (ConnectionColorRulesListView.SelectedItem is SettingsManager.ConnectionColorRule selectedRule)
             {
                 _connectionColorRules.Remove(selectedRule);
+                MarkDirty();
             }
         }
 

@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Documents;
+using System.Windows.Data;
 using System.Windows.Media;
 using static AxialSqlTools.AxialSqlToolsPackage;
 
@@ -98,137 +98,94 @@ namespace AxialSqlTools
             if (state != null && state.Error != null) details = "Attempted source: " + state.Source + Environment.NewLine + details;
             DiagnosticText.Text = details;
             Diagnostics.Visibility = string.IsNullOrWhiteSpace(details) ? Visibility.Collapsed : Visibility.Visible;
-            EmptyText.Visibility = hasData ? Visibility.Collapsed : Visibility.Visible;
+
         }
 
         private void ApplyThemeBrushResources()
         {
             ToolWindowThemeResources.ApplySharedTheme(this);
-            LoadSqlVersions();
+            ShowLoadStatus(AxialSqlToolsPackage.PackageInstance);
         }
 
         private void LoadSqlVersions()
         {
             var package = AxialSqlToolsPackage.PackageInstance;
             ShowLoadStatus(package);
-            var sqlVersions = package?.SQLBuildsDataInfo;
-            sqlVersionTreeView.Items.Clear(); // Clear previous items
-            if (sqlVersions?.Builds == null) return;
-
-            Brush headerBackgroundBrush = ResolveThemeBrush("AxialThemeGridHeaderBackgroundBrush", Brushes.LightGray);
-            Brush foregroundBrush = ResolveThemeBrush("AxialThemeForegroundBrush", Brushes.Black);
-            Brush linkBrush = ResolveThemeBrush("AxialThemeLinkBrush", Brushes.Blue);
-
-            // Add Group Headers
-            foreach (var majorVersion in sqlVersions.Builds.OrderByDescending(v => v.Key))
+            var builds = package?.SQLBuildsDataInfo?.Builds;
+            var selected = Versions.SelectedItem as string;
+            var keys = builds?.Keys.OrderByDescending(key => key).ToList() ?? new List<string>();
+            var rows = new List<BuildRow>();
+            foreach (var key in keys)
             {
-                TreeViewItem groupNode = new TreeViewItem
-                {
-                    Header = $"SQL Server {majorVersion.Key}",
-                    FontWeight = FontWeights.Bold,
-                    IsExpanded = true
-                };
+                if (builds[key] == null) continue;
+                foreach (var item in builds[key].Where(item => item != null).OrderByDescending(item => item.ReleaseDate).ThenByDescending(item => item.BuildNumber))
+                    rows.Add(new BuildRow(key, item));
+            }
 
-                if (majorVersion.Value == null) continue;
+            Versions.ItemsSource = new[] { "All versions" }.Concat(keys).ToList();
+            Versions.SelectedItem = keys.Contains(selected) ? selected : "All versions";
+            releases = new ListCollectionView(rows) { Filter = Matches };
+            BuildGrid.ItemsSource = releases;
+            ApplyFilter();
+        }
 
-                // Add Column Headers (Styled like a ListView)
-                StackPanel headerPanel = new StackPanel { Orientation = Orientation.Horizontal, Background = headerBackgroundBrush };
-                headerPanel.Children.Add(CreateColumnText("Build Number", 120, foregroundBrush, FontWeights.Bold));
-                headerPanel.Children.Add(CreateColumnText("KB Number", 100, foregroundBrush, FontWeights.Bold));
-                headerPanel.Children.Add(CreateColumnText("Release Date", 120, foregroundBrush, FontWeights.Bold));
-                headerPanel.Children.Add(CreateColumnText("Update Name", 320, foregroundBrush, FontWeights.Bold));
-                headerPanel.Children.Add(CreateColumnText("URL", 150, foregroundBrush, FontWeights.Bold));
+        private sealed class BuildRow
+        {
+            public string SqlVersion { get; }
+            public Version BuildNumber { get; }
+            public string KbNumber { get; }
+            public DateTime ReleaseDate { get; }
+            public string Released => ReleaseDate == default(DateTime) ? "Unknown" : ReleaseDate.ToString("yyyy-MM-dd");
+            public string UpdateName { get; }
+            public string Url { get; }
+            public bool HasLink => !string.IsNullOrEmpty(Url);
+            public string SearchText { get; }
 
-                groupNode.Items.Add(new TreeViewItem { Header = headerPanel, IsEnabled = false });
-
-                // Add Child Rows
-                foreach (var update in majorVersion.Value.Where(v => v != null))
-                {
-                    StackPanel rowPanel = new StackPanel { Orientation = Orientation.Horizontal };
-
-                    if (update.BuildNumber != null)
-                    {
-                        rowPanel.Children.Add(CreateColumnText(update.BuildNumber.ToString(), 120, foregroundBrush));
-                    }
-                    else
-                    {
-                        rowPanel.Children.Add(CreateColumnText("n/a", 120, foregroundBrush));
-                    }
-                    rowPanel.Children.Add(CreateColumnText(update.KbNumber, 100, foregroundBrush));
-                    rowPanel.Children.Add(CreateColumnText((update.ReleaseDate == default(DateTime) ? "Unknown" : update.ReleaseDate.ToString("yyyy-MM-dd")), 120, foregroundBrush));
-                    rowPanel.Children.Add(CreateColumnText(update.UpdateName, 320, foregroundBrush));
-
-                    TextBlock link = CreateHyperlink(update.Url, 150, linkBrush);
-                    rowPanel.Children.Add(link);
-
-                    TreeViewItem updateNode = new TreeViewItem { Header = rowPanel };
-                    groupNode.Items.Add(updateNode);
-                }
-
-                sqlVersionTreeView.Items.Add(groupNode);
+            public BuildRow(string version, SQLVersionInfo item)
+            {
+                SqlVersion = version;
+                BuildNumber = item.BuildNumber;
+                ReleaseDate = item.ReleaseDate;
+                UpdateName = item.UpdateName;
+                KbNumber = item.KbNumber;
+                Url = SQLBuilds.TryHttpUrl(item.Url, out var link) ? link : null;
+                SearchText = BuildLookup.Index(version, item);
             }
         }
 
-        // Helper to create text column
-        private TextBlock CreateColumnText(string text, double width, Brush foregroundBrush, FontWeight fontWeight = default)
+        private ListCollectionView releases;
+        private string[] terms = Array.Empty<string>();
+        private bool Matches(object item)
         {
-            var textBlock = new TextBlock
-            {
-                Text = text ?? "",
-                ToolTip = text,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Width = width,
-                FontWeight = fontWeight,
-                Margin = new Thickness(5, 2, 5, 2)
-            };
-            // Normal rows inherit the selected/unselected TreeViewItem foreground.
-            // The non-selectable column heading keeps its explicit theme color.
-            if (fontWeight == FontWeights.Bold) textBlock.Foreground = foregroundBrush;
-            return textBlock;
+            var row = (BuildRow)item;
+            return (Versions.SelectedIndex <= 0 || row.SqlVersion == Versions.SelectedItem as string)
+                && BuildLookup.Matches(row.SearchText, terms);
         }
 
-        // Helper to create hyperlink column
-        private TextBlock CreateHyperlink(string url, double width, Brush foregroundBrush)
+        private void VersionChanged(object sender, SelectionChangedEventArgs e) => ApplyFilter();
+        private void SearchChanged(object sender, TextChangedEventArgs e) => ApplyFilter();
+
+        private void ApplyFilter()
         {
-            if (!SQLBuilds.TryHttpUrl(url, out string normalizedUrl)) return CreateColumnText("Unavailable", width, foregroundBrush);
-            TextBlock link = new TextBlock
-            {
-                Text = "More Info",
-                Width = width,
-                TextDecorations = TextDecorations.Underline,
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-
-            var style = new Style(typeof(TextBlock), TryFindResource(typeof(TextBlock)) as Style);
-            style.Setters.Add(new Setter(TextBlock.ForegroundProperty, foregroundBrush));
-            var selected = new DataTrigger
-            {
-                Binding = new System.Windows.Data.Binding("IsSelected")
-                {
-                    RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(TreeViewItem), 1)
-                },
-                Value = true
-            };
-            selected.Setters.Add(new Setter(TextBlock.ForegroundProperty, new System.Windows.Data.Binding("Foreground")
-            {
-                RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(TreeViewItem), 1)
-            }));
-            style.Triggers.Add(selected);
-            link.Style = style;
-
-            MenuItem copyUrlMenuItem = new MenuItem
-            {
-                Header = "Copy URL"
-            };
-            copyUrlMenuItem.Click += (s, e) => CopyUrlToClipboard(normalizedUrl);
-
-            ContextMenu contextMenu = new ContextMenu();
-            contextMenu.Items.Add(copyUrlMenuItem);
-            link.ContextMenu = contextMenu;
-
-            link.MouseLeftButtonUp += (s, e) => OpenUrl(normalizedUrl);
-            return link;
+            if (releases == null) return;
+            terms = BuildLookup.Terms(Search.Text);
+            releases.Refresh();
+            CountText.Text = releases.Count.ToString("N0") + " releases";
+            EmptyText.Visibility = releases.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            EmptyText.Text = releases.SourceCollection.Cast<BuildRow>().Any()
+                ? "No releases match these filters. Clear the filters to see all builds."
+                : "No build data available. Refresh or open a workbook.";
         }
+
+        private void ClearClick(object sender, RoutedEventArgs e)
+        {
+            Versions.SelectedIndex = 0;
+            Search.Clear();
+            Search.Focus();
+        }
+
+        private void OpenArticle(object sender, RoutedEventArgs e) => OpenUrl(((BuildRow)((Button)sender).DataContext).Url);
+        private void CopyArticle(object sender, RoutedEventArgs e) => CopyUrlToClipboard(((BuildRow)((Button)sender).DataContext).Url);
 
         private void CopyUrlToClipboard(string url)
         {

@@ -1,1192 +1,394 @@
-﻿namespace AxialSqlTools
+using Microsoft.Data.SqlClient;
+using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Navigation;
+
+namespace AxialSqlTools
 {
-    using Microsoft.VisualStudio.Shell;
-    using MySqlConnector;
-    using Npgsql;
-    using System;
-    using System.Collections.Generic;
-    using System.Data;
-    using Microsoft.Data.SqlClient;
-    using System.Diagnostics;
-    using System.Diagnostics.CodeAnalysis;
-    using System.Diagnostics.Tracing;
-    using System.Reflection;
-    using System.Text;
-    using System.Threading;
-    using System.Threading.Tasks;
-    using System.Windows;
-    using System.Windows.Controls;
-    using System.Windows.Documents;
-    using System.Windows.Media;
-    using System.Windows.Navigation;
-
-    /// <summary>
-    /// Interaction logic for DataTransferWindowControl.
-    /// </summary>
-    public partial class DataTransferWindowControl : UserControl
+    public partial class DataTransferWindowControl : UserControl, IDisposable
     {
+        private readonly ToolWindowThemeController theme;
+        private readonly Dictionary<int, string> queries = new Dictionary<int, string>();
+        private ScriptFactoryAccess.ConnectionInfo sqlSource, sqlTarget;
+        private TransferPreview preview;
+        private CancellationTokenSource operation;
+        private int lastRoute = -1;
+        private bool disposed;
 
-        private CancellationTokenSource _cancellationTokenSource;
-        private Stopwatch stopwatch;
-        private readonly ToolWindowThemeController _themeController;
-
-        private string sourceConnectionString = "";
-        private string targetConnectionString = "";
-
-        private string sourceConnectionStringPsql = "";
-
-        private string sourceConnectionStringMySql = "";
-        private string sourceConnectionStringFromPsql = "";
-        private string targetConnectionStringFromPsql = "";
-
-        private string sourceConnectionStringFromMySql = "";
-        private string targetConnectionStringFromMySql = "";
-
-        private const int DefaultPostgresPort = 5432;
-        private const int DefaultMySqlPort = 3306;
-
-
-        static class SqlBulkCopyHelper
-        {
-            static FieldInfo rowsCopiedField = null;
-
-            /// <summary>
-            /// Gets the rows copied from the specified SqlBulkCopy object
-            /// </summary>
-            /// <param name="bulkCopy">The bulk copy.</param>
-            /// <returns></returns>
-            public static Int64 GetRowsCopied(SqlBulkCopy bulkCopy)
-            {
-                if (rowsCopiedField == null)
-                {
-                    rowsCopiedField = typeof(SqlBulkCopy).GetField("_rowsCopied", BindingFlags.NonPublic | BindingFlags.GetField | BindingFlags.Instance);
-                }
-
-                return (Int64)rowsCopiedField.GetValue(bulkCopy);
-            }
-        }
-
-        /// <summary>
-        /// Initializes a new instance of the <see cref="DataTransferWindowControl"/> class.
-        /// </summary>
         public DataTransferWindowControl()
         {
-            this.InitializeComponent();
-            _themeController = new ToolWindowThemeController(this, ApplyThemeBrushResources);
-
-            Button_CopyData.IsEnabled = false;
-            ButtonToPsql_CopyData.IsEnabled = false;
-            ButtonToMySql_CopyData.IsEnabled = false;
-            ButtonFromPsql_CopyData.IsEnabled = false;
-            ButtonFromMySql_CopyData.IsEnabled = false;
-            Button_Cancel.Visibility = System.Windows.Visibility.Collapsed;
-
-            CheckBox_CreateTargetTableToPsql.IsChecked = true;
-            CheckBox_CreateTargetTableToMySql.IsChecked = true;
-            CheckBox_CreateTargetTableFromPsql.IsChecked = true;
-            CheckBox_CreateTargetTableFromMySql.IsChecked = true;
-
-            TextBox_TargetPsqlServer.Text = "127.0.0.1";
-            TextBox_TargetPsqlPort.Text = DefaultPostgresPort.ToString();
-            TextBox_TargetPsqlDatabase.Text = "postgres";
-            TextBox_TargetPsqlUsername.Text = "postgres";
-            PasswordBox_TargetPsqlPassword.Password = "postgres";
-
-            TextBox_TargetMySqlServer.Text = "127.0.0.1";
-            TextBox_TargetMySqlPort.Text = DefaultMySqlPort.ToString();
-            TextBox_TargetMySqlDatabase.Text = "mysql";
-            TextBox_TargetMySqlUsername.Text = "root";
-            PasswordBox_TargetMySqlPassword.Password = "root";
-            
-
-            TextBox_SourcePsqlServer.Text = "127.0.0.1";
-            TextBox_SourcePsqlPort.Text = DefaultPostgresPort.ToString();
-            TextBox_SourcePsqlDatabase.Text = "postgres";
-            TextBox_SourcePsqlUsername.Text = "postgres";
-            PasswordBox_SourcePsqlPassword.Password = "postgres";
-
-            TextBox_SourceMySqlServer.Text = "127.0.0.1";
-            TextBox_SourceMySqlPort.Text = DefaultMySqlPort.ToString();
-            TextBox_SourceMySqlDatabase.Text = "mysql";
-            TextBox_SourceMySqlUsername.Text = "root";
-            PasswordBox_SourceMySqlPassword.Password = "root";
-
-        }
-
-        private void ApplyThemeBrushResources()
-        {
-            ToolWindowThemeResources.ApplySharedTheme(this);
-        }
-
-        private void WikiLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
-        {
-            ToolWindowNavigation.HandleRequestNavigate(e);
-        }
-
-        private void Button_EditSavedConnections_Click(object sender, RoutedEventArgs e)
-        {
-            var window = new SavedConnectionManagerWindow
+            InitializeComponent();
+            theme = new ToolWindowThemeController(this, () =>
             {
-                Owner = Window.GetWindow(this)
+                ToolWindowThemeResources.ApplySharedTheme(this);
+                SqlEditorSupport.ApplyTheme(Query, this, true);
+            });
+            SetRoute();
+        }
+
+        private TransferProvider SourceProvider => Route.SelectedIndex == 3 ? TransferProvider.PostgreSql :
+            Route.SelectedIndex == 4 ? TransferProvider.MySql : TransferProvider.SqlServer;
+        private TransferProvider TargetProvider => Route.SelectedIndex == 1 ? TransferProvider.PostgreSql :
+            Route.SelectedIndex == 2 ? TransferProvider.MySql : TransferProvider.SqlServer;
+        private TransferProvider ExternalProvider => SourceProvider == TransferProvider.SqlServer ? TargetProvider : SourceProvider;
+
+        private void RouteChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsInitialized) SetRoute();
+        }
+
+        private void SetRoute()
+        {
+            if (lastRoute >= 0) queries[lastRoute] = Query.Text;
+            lastRoute = Route.SelectedIndex;
+            Query.Text = queries.TryGetValue(lastRoute, out string query) ? query : "";
+            Query.Document.UndoStack.ClearAll();
+            bool fromSql = SourceProvider == TransferProvider.SqlServer;
+            bool toSql = TargetProvider == TransferProvider.SqlServer;
+            SqlSourcePanel.Visibility = fromSql ? Visibility.Visible : Visibility.Collapsed;
+            SqlTargetPanel.Visibility = SqlOptions.Visibility = toSql ? Visibility.Visible : Visibility.Collapsed;
+            ExternalPanel.Visibility = fromSql && toSql ? Visibility.Collapsed : Visibility.Visible;
+            Grid.SetRow(ExternalPanel, fromSql ? 3 : 1);
+            ExternalHeading.Text = (fromSql ? "Target  /  " : "Source  /  ") +
+                (ExternalProvider == TransferProvider.PostgreSql ? "PostgreSQL" : "MySQL");
+            Password.Clear();
+            Host.Clear();
+            Database.Clear();
+            Username.Clear();
+            Port.Text = ExternalProvider == TransferProvider.PostgreSql ? "5432" : "3306";
+            TableName.Clear();
+            Mode.SelectedIndex = 0;
+            AllowEncrypted.IsChecked = false;
+            UpdateMode();
+            InvalidatePreview();
+        }
+
+        private void ModeChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (IsInitialized) UpdateMode();
+        }
+
+        private void ResizeQuery(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e)
+        {
+            Query.Height = Math.Max(Query.MinHeight, Query.Height + e.VerticalChange);
+        }
+
+        private void TableChanged(object sender, TextChangedEventArgs e)
+        {
+            if (!IsInitialized) return;
+            if (Mode.SelectedIndex == (int)TransferMode.Replace) Mode.SelectedIndex = 0;
+            UpdateTargetSummary();
+        }
+
+        private void UpdateTargetSummary()
+        {
+            string label = TargetProvider == TransferProvider.SqlServer ? sqlTarget?.DisplayName :
+                string.IsNullOrWhiteSpace(Host.Text) ? null : Host.Text.Trim() + ":" + Port.Text.Trim() + " / " + Database.Text.Trim();
+            string table = string.IsNullOrWhiteSpace(TableName.Text) ? "Choose a table" : TableName.Text.Trim();
+            TargetSummary.Text = (Mode.SelectedItem as ComboBoxItem)?.Content + "   |   " +
+                (label ?? "Choose a target database") + "   /   " + table;
+            TargetSummary.SetResourceReference(ForegroundProperty, Mode.SelectedIndex == (int)TransferMode.Replace
+                ? "AxialThemeStatusWarningBrush" : "AxialThemeForegroundBrush");
+        }
+
+        private void UpdateMode()
+        {
+            UpdateTargetSummary();
+            bool schema = Mode.SelectedIndex == (int)TransferMode.SchemaOnly;
+            bool replace = Mode.SelectedIndex == (int)TransferMode.Replace;
+            CreateMissing.Visibility = schema ? Visibility.Collapsed : Visibility.Visible;
+            SqlOptions.IsEnabled = !schema;
+            RunButton.Content = schema ? "Create table" : replace ? "Replace rows..." : "Copy rows";
+            RunButton.SetResourceReference(StyleProperty, replace ? "AxialDangerButtonStyle" : "AxialPrimaryButtonStyle");
+            ModeHint.SetResourceReference(ForegroundProperty, replace ? "AxialThemeStatusWarningBrush" : "AxialThemeForegroundBrush");
+            ModeHint.Text = schema ? "Create a new table with the mapped columns. Existing tables are left untouched." :
+                replace ? "Preview first. Replaces all destination rows in one transaction. An empty result cancels replacement." :
+                "Append to existing rows. Preview to change the default column names.";
+            if (TargetProvider == TransferProvider.MySql && !schema)
+                ModeHint.Text += " MySQL requires InnoDB and local_infile. A newly created table may remain empty if the copy fails.";
+        }
+
+        private void InputChanged(object sender, RoutedEventArgs e)
+        {
+            if (!IsInitialized) return;
+            if (SourceProvider != TransferProvider.SqlServer) InvalidatePreview();
+            else
+            {
+                Mode.SelectedIndex = 0;
+                UpdateTargetSummary();
+                Status.Text = "Target connection changed. Test it before copying.";
+            }
+        }
+
+        private void QueryChanged(object sender, EventArgs e)
+        {
+            if (IsInitialized) InvalidatePreview();
+        }
+
+        private void InvalidatePreview()
+        {
+            preview = null;
+            Tabs.SelectedIndex = 0;
+            MapTab.IsEnabled = SampleTab.IsEnabled = false;
+            Mappings.ItemsSource = Sample.ItemsSource = null;
+            Status.Text = "Select the source, enter a query and choose the destination.";
+        }
+
+        private void SelectSource(object sender, RoutedEventArgs e) => SelectSql(true);
+        private void SelectTarget(object sender, RoutedEventArgs e) => SelectSql(false);
+
+        private void SelectSql(bool source)
+        {
+            try
+            {
+                var info = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
+                if (info == null) throw new InvalidOperationException("Select a connected database in Object Explorer first.");
+                if (source)
+                {
+                    sqlSource = info;
+                    SqlSource.Text = info.DisplayName;
+                    InvalidatePreview();
+                }
+                else
+                {
+                    sqlTarget = info;
+                    SqlTarget.Text = info.DisplayName;
+                    Mode.SelectedIndex = 0;
+                }
+                UpdateTargetSummary();
+                Status.Text = (source ? "Source" : "Target") + " set to " + info.DisplayName;
+            }
+            catch (Exception ex)
+            {
+                if (source)
+                {
+                    sqlSource = null;
+                    SqlSource.Text = "Choose a SQL Server database";
+                    InvalidatePreview();
+                }
+                else
+                {
+                    sqlTarget = null;
+                    SqlTarget.Text = "Choose a SQL Server database";
+                    UpdateTargetSummary();
+                }
+                Status.Text = ex.Message;
+            }
+        }
+
+        private void HelpClick(object sender, RequestNavigateEventArgs e) => ToolWindowNavigation.HandleRequestNavigate(e);
+
+        private void ManageClick(object sender, RoutedEventArgs e)
+        {
+            new SavedConnectionManagerWindow { Owner = Window.GetWindow(this) }.ShowDialog();
+        }
+
+        private void PickClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var provider = ExternalProvider == TransferProvider.MySql ?
+                    SettingsManager.DataTransferProvider.MySql : SettingsManager.DataTransferProvider.PostgreSql;
+                var picker = new SavedConnectionPickerWindow(SavedConnectionStore.Load().FindAll(entry => entry.Provider == provider),
+                    ExternalProvider == TransferProvider.MySql ? "Choose a MySQL connection" : "Choose a PostgreSQL connection")
+                    { Owner = Window.GetWindow(this) };
+                if (picker.ShowDialog() != true) return;
+                var c = picker.SelectedConnection;
+                string secret = c.Password;
+                Host.Text = c.Server;
+                Port.Text = c.Port.ToString();
+                Database.Text = c.Database;
+                Username.Text = c.Username;
+                Password.Password = secret ?? "";
+                Mode.SelectedIndex = 0;
+                Status.Text = "Loaded " + c.Name + ".";
+            }
+            catch (Exception ex) { Status.Text = "Could not load this connection. " + ex.Message; }
+        }
+
+        private string ExternalConnection(bool bulk = false) => TransferEngine.ExternalConnection(ExternalProvider,
+            Host.Text, Port.Text, Database.Text, Username.Text, Password.Password, bulk);
+
+        private TransferTarget ReadTarget()
+        {
+            var target = new TransferTarget
+            {
+                Provider = TargetProvider,
+                Mode = (TransferMode)Mode.SelectedIndex,
+                CreateMissing = CreateMissing.IsChecked == true
             };
-            window.ShowDialog();
-        }
-
-        private void Button_PickTargetPsql_Click(object sender, RoutedEventArgs e)
-        {
-            var connection = PickSavedConnection(SettingsManager.DataTransferProvider.PostgreSql, "Select a PostgreSQL connection");
-            if (connection != null)
+            target.SetTable(TableName.Text);
+            if (TargetProvider == TransferProvider.SqlServer)
             {
-                ApplyPostgresConnection(connection, isTarget: true);
-            }
-        }
-
-        private void Button_PickTargetMySql_Click(object sender, RoutedEventArgs e)
-        {
-            var connection = PickSavedConnection(SettingsManager.DataTransferProvider.MySql, "Select a MySQL connection");
-            if (connection != null)
-            {
-                ApplyMySqlConnection(connection, isTarget: true);
-            }
-        }
-
-        private void Button_PickSourcePsql_Click(object sender, RoutedEventArgs e)
-        {
-            var connection = PickSavedConnection(SettingsManager.DataTransferProvider.PostgreSql, "Select a PostgreSQL connection");
-            if (connection != null)
-            {
-                ApplyPostgresConnection(connection, isTarget: false);
-            }
-        }
-
-        private void Button_PickSourceMySql_Click(object sender, RoutedEventArgs e)
-        {
-            var connection = PickSavedConnection(SettingsManager.DataTransferProvider.MySql, "Select a MySQL connection");
-            if (connection != null)
-            {
-                ApplyMySqlConnection(connection, isTarget: false);
-            }
-        }
-
-        private SettingsManager.DataTransferSavedConnection PickSavedConnection(SettingsManager.DataTransferProvider provider, string title)
-        {
-            List<SettingsManager.DataTransferSavedConnection> connections = SettingsManager.GetDataTransferSavedConnections();
-            var filtered = connections.FindAll(conn => conn.Provider == provider);
-            if (filtered.Count == 0)
-            {
-                MessageBox.Show("No saved connections found. Use \"Edit Saved Connections\" to add one.", "Data Transfer");
-                return null;
-            }
-
-            var picker = new SavedConnectionPickerWindow(filtered, title)
-            {
-                Owner = Window.GetWindow(this)
-            };
-
-            return picker.ShowDialog() == true ? picker.SelectedConnection : null;
-        }
-
-        private void ApplyPostgresConnection(SettingsManager.DataTransferSavedConnection connection, bool isTarget)
-        {
-            if (isTarget)
-            {
-                TextBox_TargetPsqlServer.Text = connection.Server;
-                TextBox_TargetPsqlPort.Text = connection.Port.ToString();
-                TextBox_TargetPsqlDatabase.Text = connection.Database;
-                TextBox_TargetPsqlUsername.Text = connection.Username;
-                PasswordBox_TargetPsqlPassword.Password = connection.Password ?? string.Empty;
+                if (sqlTarget == null) throw new InvalidOperationException("Choose the target database in Object Explorer.");
+                target.ConnectionString = sqlTarget.FullConnectionString;
+                target.Label = sqlTarget.DisplayName;
+                if (KeepIdentity.IsChecked == true) target.Options |= SqlBulkCopyOptions.KeepIdentity;
+                if (CheckConstraints.IsChecked == true) target.Options |= SqlBulkCopyOptions.CheckConstraints;
+                if (TableLock.IsChecked == true) target.Options |= SqlBulkCopyOptions.TableLock;
+                if (KeepNulls.IsChecked == true) target.Options |= SqlBulkCopyOptions.KeepNulls;
+                if (FireTriggers.IsChecked == true) target.Options |= SqlBulkCopyOptions.FireTriggers;
+                if (AllowEncrypted.IsChecked == true) target.Options |= SqlBulkCopyOptions.AllowEncryptedValueModifications;
             }
             else
             {
-                TextBox_SourcePsqlServer.Text = connection.Server;
-                TextBox_SourcePsqlPort.Text = connection.Port.ToString();
-                TextBox_SourcePsqlDatabase.Text = connection.Database;
-                TextBox_SourcePsqlUsername.Text = connection.Username;
-                PasswordBox_SourcePsqlPassword.Password = connection.Password ?? string.Empty;
+                target.ConnectionString = ExternalConnection(true);
+                target.Label = Host.Text.Trim() + ":" + Port.Text.Trim() + " / " + Database.Text.Trim();
             }
+            return target;
         }
 
-        private void ApplyMySqlConnection(SettingsManager.DataTransferSavedConnection connection, bool isTarget)
+        private async void PreviewClick(object sender, RoutedEventArgs e) => await ExecuteAsync(true, false);
+        private async void RunClick(object sender, RoutedEventArgs e) => await ExecuteAsync(false, false);
+        private async void TestClick(object sender, RoutedEventArgs e) => await ExecuteAsync(false, true);
+
+        private async Task ExecuteAsync(bool sampleOnly, bool test)
         {
-            if (isTarget)
+            if (disposed || operation != null) return;
+            var watch = Stopwatch.StartNew();
+            using (var running = new CancellationTokenSource())
             {
-                TextBox_TargetMySqlServer.Text = connection.Server;
-                TextBox_TargetMySqlPort.Text = connection.Port.ToString();
-                TextBox_TargetMySqlDatabase.Text = connection.Database;
-                TextBox_TargetMySqlUsername.Text = connection.Username;
-                PasswordBox_TargetMySqlPassword.Password = connection.Password ?? string.Empty;
-            }
-            else
-            {
-                TextBox_SourceMySqlServer.Text = connection.Server;
-                TextBox_SourceMySqlPort.Text = connection.Port.ToString();
-                TextBox_SourceMySqlDatabase.Text = connection.Database;
-                TextBox_SourceMySqlUsername.Text = connection.Username;
-                PasswordBox_SourceMySqlPassword.Password = connection.Password ?? string.Empty;
-            }
-        }
-
-        private async void SqlToSql_CopyData_UpdateStatusAsync(object bulkCopySender, SqlRowsCopiedEventArgs eventArgs)
-        {
-            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(_cancellationTokenSource.Token);
-
-            TimeSpan ts = stopwatch.Elapsed;
-
-            Label_CopyProgress.Content = $"Rows copied: {eventArgs.RowsCopied:#,0} in {(int)ts.TotalSeconds:#,0} sec.";
-
-        }
-
-        private async void ButtonCopyData_Click(object sender, RoutedEventArgs e)
-        {
-            // await SqlToSql_CopyDataAsync();
-
-            _cancellationTokenSource = new CancellationTokenSource();
-
-            stopwatch = Stopwatch.StartNew();
-
-            // update counter on the form with the last update time 
-            {
-
-                Button_CopyData.Visibility = System.Windows.Visibility.Collapsed;
-                Button_Cancel.Visibility = System.Windows.Visibility.Visible;
-
+                operation = running;
+                var token = running.Token;
+                IProgress<string> progress = new Progress<string>(message =>
+                {
+                    if (!disposed && operation == running && !token.IsCancellationRequested)
+                        Status.Text = $"{message}   {watch.Elapsed.TotalSeconds:N1} s";
+                });
                 try
                 {
-
-                    int batchSize = 10000;
-                    long totalRowsCopied = 0;
-
-                    TextRange textRange = new TextRange(RichTextBox_SourceQuery.Document.ContentStart, RichTextBox_SourceQuery.Document.ContentEnd);
-                    string sourceQuery = textRange.Text;
-
-                    string targetTableName = TextBox_TargetTable.Text;
-
-                    using (SqlConnection sourceConn = new SqlConnection(sourceConnectionString))
+                    if (test)
                     {
-                        await sourceConn.OpenAsync();
-                        using (SqlCommand cmd = new SqlCommand(sourceQuery, sourceConn))
-                        {
-                            cmd.CommandTimeout = 0;
-
-                            Label_CopyProgress.Content = "Retrieving data from the source...";
-
-                            using (SqlDataReader reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, _cancellationTokenSource.Token))
-                            {
-
-                                using (SqlConnection targetConn = new SqlConnection(targetConnectionString))
-                                {
-                                    await targetConn.OpenAsync();
-                                    //var targetTransaction = targetConn.BeginTransaction();
-
-                                    //-- Create target table
-                                    string targetColumns = "";
-                                    DataTable schemaTable = reader.GetSchemaTable();
-                                    foreach (DataRow schemaRow in schemaTable.Rows)
-                                    {
-                                        string columnName = schemaRow[0].ToString();
-                                        string sqlDataTypeName = GridAccess.GetColumnSqlType(schemaRow);
-
-                                        targetColumns += (targetColumns == "" ? "" : ",\n");
-                                        targetColumns += columnName + " " + sqlDataTypeName;
-                                    }
-
-                                    string targetTableCommand =
-                                        $"IF OBJECT_ID('{targetTableName}') IS NULL \n" +
-                                        $"CREATE TABLE {targetTableName} ({targetColumns})";
-
-                                    using (SqlCommand targetCmd = new SqlCommand(targetTableCommand, targetConn)) //, targetTransaction))
-                                    {
-                                        await targetCmd.ExecuteNonQueryAsync();
-                                    }
-
-                                    SqlBulkCopyOptions options = SqlBulkCopyOptions.Default;
-
-                                    // Combine options based on checkbox states
-                                    if (KeepIdentityOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.KeepIdentity;
-
-                                    if (CheckConstraintsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.CheckConstraints;
-
-                                    if (TableLockOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.TableLock;
-
-                                    if (KeepNullsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.KeepNulls;
-
-                                    if (FireTriggersOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.FireTriggers;
-
-                                    //if (UseInternalTransactionOption.IsChecked == true)
-                                    //    options |= SqlBulkCopyOptions.UseInternalTransaction;
-
-                                    if (AllowEncryptedValueModificationsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.AllowEncryptedValueModifications;
-
-
-                                    using (SqlBulkCopy bulkCopy = new SqlBulkCopy(targetConn, options, null))
-                                    {
-
-                                      
-                                        bulkCopy.DestinationTableName = targetTableName;
-                                        bulkCopy.BatchSize = batchSize;
-                                        bulkCopy.NotifyAfter = batchSize;
-                                        bulkCopy.SqlRowsCopied += SqlToSql_CopyData_UpdateStatusAsync;
-
-                                        await bulkCopy.WriteToServerAsync(reader, _cancellationTokenSource.Token);
-
-                                        totalRowsCopied = SqlBulkCopyHelper.GetRowsCopied(bulkCopy);
-                                    }
-
-                                    //targetTransaction.Commit();
-
-                                }                               
-                            }
-                        }
+                        string connection = ExternalConnection();
+                        var provider = ExternalProvider;
+                        SetBusy(true);
+                        Status.Text = "Testing connection...";
+                        using (var db = TransferEngine.Connect(provider, connection)) await db.OpenAsync(token);
+                        Status.Text = "Connected to " + Host.Text + " / " + Database.Text + ".";
+                        return;
                     }
 
-                    TimeSpan ts = stopwatch.Elapsed;
-
-                    Label_CopyProgress.Content = $"Completed | Total rows copied: {totalRowsCopied:#,0} in {(int)ts.TotalSeconds:#,0} sec.";
-
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show($"Something went wrong: {ex.Message}", "DataTransferWindow");
-                }
-
-                Button_CopyData.Visibility = System.Windows.Visibility.Visible;
-                Button_Cancel.Visibility = System.Windows.Visibility.Collapsed;
-
-                stopwatch.Stop();
-
-            }
-
-        }
-
-        private void ButtonCancel_Click(object sender, RoutedEventArgs e)
-        {
-            _cancellationTokenSource.Cancel();
-        }
-
-        private void Button_SelectSource_Click(object sender, RoutedEventArgs e)
-        {
-            var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
-
-            sourceConnectionString = ci.FullConnectionString;
-
-            Label_SourceDescription.Content = $"Server: [{ci.ServerName}] / Database: [{ci.Database}]";
-
-            SetCopyCommandAvailability();
-        }
-
-        private void Button_SelectSourceToMySql_Click(object sender, RoutedEventArgs e)
-        {
-            var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
-
-            sourceConnectionStringMySql = ci.FullConnectionString;
-
-            Label_SourceDescriptionToMySql.Content = $"Server: [{ci.ServerName}] / Database: [{ci.Database}]";
-            SetCopyCommandAvailabilityToMySql();
-        }
-
-        private void Button_SelectTargetFromPsql_Click(object sender, RoutedEventArgs e)
-        {
-            var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
-
-            targetConnectionStringFromPsql = ci.FullConnectionString;
-
-            Label_TargetDescriptionFromPsql.Content = $"Server: [{ci.ServerName}] / Database: [{ci.Database}]";
-            SetCopyCommandAvailabilityFromPsql();
-        }
-
-        private void Button_SelectTargetFromMySql_Click(object sender, RoutedEventArgs e)
-        {
-            var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
-
-            targetConnectionStringFromMySql = ci.FullConnectionString;
-
-            Label_TargetDescriptionFromMySql.Content = $"Server: [{ci.ServerName}] / Database: [{ci.Database}]";
-            SetCopyCommandAvailabilityFromMySql();
-        }
-
-        private void Button_SelectTarget_Click(object sender, RoutedEventArgs e)
-        {
-            var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
-
-            targetConnectionString = ci.FullConnectionString;
-
-            Label_TargetDescription.Content = $"Server: [{ci.ServerName}] / Database: [{ci.Database}]";
-
-            SetCopyCommandAvailability();
-        }
-
-        private void SetCopyCommandAvailability()
-        {
-            if (string.IsNullOrEmpty(sourceConnectionString) || string.IsNullOrEmpty(targetConnectionString))
-            {
-                Button_CopyData.IsEnabled = false;
-            } else
-            {
-                Button_CopyData.IsEnabled = true;
-            }
-        }
-
-        private void SetCopyCommandAvailabilityToPsql()
-        {
-            ButtonToPsql_CopyData.IsEnabled = !string.IsNullOrEmpty(sourceConnectionStringPsql);
-        }
-
-        private void SetCopyCommandAvailabilityToMySql()
-        {
-            ButtonToMySql_CopyData.IsEnabled = !string.IsNullOrEmpty(sourceConnectionStringMySql);
-        }
-
-        private void SetCopyCommandAvailabilityFromPsql()
-        {
-            ButtonFromPsql_CopyData.IsEnabled = !string.IsNullOrEmpty(targetConnectionStringFromPsql);
-        }
-
-        private void SetCopyCommandAvailabilityFromMySql()
-        {
-            ButtonFromMySql_CopyData.IsEnabled = !string.IsNullOrEmpty(targetConnectionStringFromMySql);
-        }
-
-        private int ParsePort(string portText, int defaultPort)
-        {
-            return int.TryParse(portText, out int parsedPort) ? parsedPort : defaultPort;
-        }
-
-        private string BuildPostgresConnectionString(string server, string portText, string database, string username, string password)
-        {
-            var builder = new NpgsqlConnectionStringBuilder
-            {
-                Host = server,
-                Port = ParsePort(portText, DefaultPostgresPort),
-                Database = database,
-                Username = username,
-                Password = password
-            };
-
-            return builder.ConnectionString;
-        }
-
-        private string BuildMySqlConnectionString(string server, string portText, string database, string username, string password)
-        {
-            uint parsedPort = (uint)ParsePort(portText, DefaultMySqlPort);
-            var builder = new MySqlConnectionStringBuilder
-            {
-                Server = server,
-                Port = parsedPort,
-                Database = database,
-                UserID = username,
-                Password = password,
-                AllowLoadLocalInfile = true
-            };
-
-            return builder.ConnectionString;
-        }
-
-        private string BuildTargetPostgresConnectionString()
-        {
-            return BuildPostgresConnectionString(
-                TextBox_TargetPsqlServer.Text,
-                TextBox_TargetPsqlPort.Text,
-                TextBox_TargetPsqlDatabase.Text,
-                TextBox_TargetPsqlUsername.Text,
-                PasswordBox_TargetPsqlPassword.Password);
-        }
-
-        private string BuildSourcePostgresConnectionString()
-        {
-            return BuildPostgresConnectionString(
-                TextBox_SourcePsqlServer.Text,
-                TextBox_SourcePsqlPort.Text,
-                TextBox_SourcePsqlDatabase.Text,
-                TextBox_SourcePsqlUsername.Text,
-                PasswordBox_SourcePsqlPassword.Password);
-        }
-
-        private string BuildTargetMySqlConnectionString()
-        {
-            return BuildMySqlConnectionString(
-                TextBox_TargetMySqlServer.Text,
-                TextBox_TargetMySqlPort.Text,
-                TextBox_TargetMySqlDatabase.Text,
-                TextBox_TargetMySqlUsername.Text,
-                PasswordBox_TargetMySqlPassword.Password);
-        }
-
-        private string BuildSourceMySqlConnectionString()
-        {
-            return BuildMySqlConnectionString(
-                TextBox_SourceMySqlServer.Text,
-                TextBox_SourceMySqlPort.Text,
-                TextBox_SourceMySqlDatabase.Text,
-                TextBox_SourceMySqlUsername.Text,
-                PasswordBox_SourceMySqlPassword.Password);
-        }
-
-        string MapSqlServerToPostgresType(string sqlServerType)
-        {
-            switch (sqlServerType)
-            {
-                case "System.Byte": return "SMALLINT"; // SQL Server tinyint (0-255)
-                case "System.Int16": return "SMALLINT"; // SQL Server smallint
-                case "System.Int32": return "INTEGER";
-                case "System.Int64": return "BIGINT";
-                case "System.Decimal": return "NUMERIC";
-                case "System.Double": return "DOUBLE PRECISION";
-                case "System.Single": return "REAL";
-                case "System.String": return "TEXT";
-                case "System.Boolean": return "BOOLEAN";
-                case "System.DateTime": return "TIMESTAMP";
-                case "System.Guid": return "UUID";
-                case "System.Byte[]": return "BYTEA";
-                default: return "TEXT"; // Default to TEXT for unknown types
-            }
-        }
-
-        string MapClrToMySqlType(Type clrType)
-        {
-            switch (Type.GetTypeCode(clrType))
-            {
-                case TypeCode.Int32: return "INT";
-                case TypeCode.Int64: return "BIGINT";
-                case TypeCode.Int16: return "SMALLINT";
-                case TypeCode.Decimal: return "DECIMAL(38,10)";
-                case TypeCode.Double: return "DOUBLE";
-                case TypeCode.Single: return "FLOAT";
-                case TypeCode.String: return "TEXT";
-                case TypeCode.Boolean: return "BOOLEAN";
-                case TypeCode.DateTime: return "DATETIME";
-                default:
-                    if (clrType == typeof(Guid)) return "CHAR(36)";
-                    if (clrType == typeof(byte[])) return "LONGBLOB";
-                    return "TEXT";
-            }
-        }
-
-        string MapClrToSqlServerType(Type clrType)
-        {
-            switch (Type.GetTypeCode(clrType))
-            {
-                case TypeCode.Int32: return "INT";
-                case TypeCode.Int64: return "BIGINT";
-                case TypeCode.Int16: return "SMALLINT";
-                case TypeCode.Decimal: return "DECIMAL(38,10)";
-                case TypeCode.Double: return "FLOAT";
-                case TypeCode.Single: return "REAL";
-                case TypeCode.String: return "NVARCHAR(MAX)";
-                case TypeCode.Boolean: return "BIT";
-                case TypeCode.DateTime: return "DATETIME2";
-                default:
-                    if (clrType == typeof(Guid)) return "UNIQUEIDENTIFIER";
-                    if (clrType == typeof(byte[])) return "VARBINARY(MAX)";
-                    if (clrType == typeof(DateTimeOffset)) return "DATETIMEOFFSET";
-                    return "NVARCHAR(MAX)";
-            }
-        }
-
-        private async void ButtonToPsql_CopyData_Click(object sender, RoutedEventArgs e)
-        {
-            // Ensure a target table name is provided.
-            if (string.IsNullOrEmpty(TextBox_TargetTableToPsql.Text))
-            {
-                TextBox_TargetTableToPsql.Text = $"data_export_{DateTime.Now:yyyyddMMHHmmss}";
-            }
-
-            // Create a cancellation token for the async operations.
-            _cancellationTokenSource = new CancellationTokenSource();
-            CancellationToken cancellationToken = _cancellationTokenSource.Token;
-
-            stopwatch = Stopwatch.StartNew();
-
-            try
-            {
-                // Update UI: hide the copy button and show the cancel button.
-                ButtonToPsql_CopyData.Visibility = System.Windows.Visibility.Collapsed;
-                ButtonToPsql_Cancel.Visibility = System.Windows.Visibility.Visible;
-
-                string postgresConnString = BuildTargetPostgresConnectionString();
-                // Get the SQL query from the rich text box.
-                TextRange textRange = new TextRange(RichTextBox_SourceQueryToPsql.Document.ContentStart,
-                                                    RichTextBox_SourceQueryToPsql.Document.ContentEnd);
-                string sqlQuery = textRange.Text;
-                string targetTable = TextBox_TargetTableToPsql.Text;
-
-                // Open SQL Server connection and execute the query asynchronously.
-                using (var sqlConn = new SqlConnection(sourceConnectionStringPsql))
-                {
-                    await sqlConn.OpenAsync(cancellationToken);
-                    using (var sqlCmd = new SqlCommand(sqlQuery, sqlConn))
+                    string sql = Query.Text.Trim();
+                    if (sql.Length == 0) throw new InvalidOperationException("Enter a source query.");
+                    var source = SourceProvider;
+                    string sourceConnection = source == TransferProvider.SqlServer ?
+                        sqlSource?.FullConnectionString : ExternalConnection();
+                    if (string.IsNullOrEmpty(sourceConnection)) throw new InvalidOperationException("Choose the source database in Object Explorer.");
+                    var destination = TargetProvider;
+                    var target = sampleOnly ? null : ReadTarget();
+                    Mappings.CommitEdit(DataGridEditingUnit.Cell, true);
+                    Mappings.CommitEdit(DataGridEditingUnit.Row, true);
+                    var reviewed = preview?.Columns;
+                    if (target != null)
                     {
-                        sqlCmd.CommandTimeout = 0;
-                        // Use SequentialAccess for large data streams.
-                        using (var reader = await sqlCmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken))
-                        {
-                            // Get the schema information.
-                            DataTable schemaTable = reader.GetSchemaTable();
-                            if (schemaTable == null)
-                                throw new Exception("Failed to retrieve schema from SQL Server.");
-
-                            // Build the CREATE TABLE command for PostgreSQL.
-                            StringBuilder createTableQuery = new StringBuilder($"CREATE TABLE IF NOT EXISTS {targetTable} (");
-                            StringBuilder allTargetColumns = new StringBuilder();
-
-                            foreach (DataRow row in schemaTable.Rows)
-                            {
-                                string columnName = row["ColumnName"].ToString();
-                                string sqlServerType = row["DataType"].ToString();
-                                string postgresType = MapSqlServerToPostgresType(sqlServerType);
-
-                                createTableQuery.Append($"{columnName} {postgresType}, ");
-                                allTargetColumns.Append($"{columnName},");
-                            }
-
-                            // Remove the trailing comma and space.
-                            createTableQuery.Length -= 2;
-                            createTableQuery.Append(");");
-
-                            // Remove trailing comma from column list.
-                            allTargetColumns.Length--;
-                            string copyCommand = $"COPY {targetTable} ({allTargetColumns}) FROM STDIN (FORMAT BINARY)";
-
-                            // Open PostgreSQL connection asynchronously.
-                            using (var pgConn = new NpgsqlConnection(postgresConnString))
-                            {
-                                await pgConn.OpenAsync(cancellationToken);
-
-                                // Optionally create the target table.
-                                if (CheckBox_CreateTargetTableToPsql.IsChecked == true)
-                                {
-                                    using (var pgCmd = new NpgsqlCommand(createTableQuery.ToString(), pgConn))
-                                    {
-                                        await pgCmd.ExecuteNonQueryAsync(cancellationToken);
-                                    }
-                                }
-
-                                // Optionally truncate the target table.
-                                if (CheckBox_TruncateTargetTableToPsql.IsChecked == true)
-                                {
-                                    using (var pgCmd = new NpgsqlCommand($"TRUNCATE TABLE {targetTable} RESTART IDENTITY;", pgConn))
-                                    {
-                                        await pgCmd.ExecuteNonQueryAsync(cancellationToken);
-                                    }
-                                }
-
-                                int rowCount = 0;
-                                // Optionally perform the data copy.
-                                if (CheckBox_SkipDataCopyToPsql.IsChecked == false)
-                                {
-                                    // Begin the PostgreSQL binary import asynchronously.
-                                    using (var importer = await pgConn.BeginBinaryImportAsync(copyCommand, cancellationToken))
-                                    {
-                                        while (await reader.ReadAsync(cancellationToken))
-                                        {
-                                            // Start a new row in the COPY stream.
-                                            importer.StartRow();
-
-                                            for (int i = 0; i < reader.FieldCount; i++)
-                                            {
-                                                bool isNull = await reader.IsDBNullAsync(i, cancellationToken);
-                                                var value = isNull ? DBNull.Value : reader.GetValue(i);
-                                                // Write each column value asynchronously.
-                                                await importer.WriteAsync(value, cancellationToken);
-                                            }
-
-                                            rowCount++;
-
-                                            // Update progress every 1000 rows.
-                                            if (rowCount % 1000 == 0)
-                                            {
-                                                TimeSpan elapsed = stopwatch.Elapsed;
-                                                Label_CopyProgressToPsql.Content =
-                                                    $"Rows copied: {rowCount:#,0} in {(int)elapsed.TotalSeconds:#,0} sec.";
-                                            }
-
-                                            // Check for cancellation.
-                                            cancellationToken.ThrowIfCancellationRequested();
-                                        }
-                                        await importer.CompleteAsync(cancellationToken);
-                                    }
-                                }
-
-                                // Final status update.
-                                TimeSpan totalElapsed = stopwatch.Elapsed;
-                                Label_CopyProgressToPsql.Content =
-                                    $"Completed | Total rows copied: {rowCount:#,0} in {(int)totalElapsed.TotalSeconds:#,0} sec.";
-                            }
-                        }
+                        if (reviewed != null) TransferEngine.ValidateMapping(target, reviewed);
+                        bool replace = target.Mode == TransferMode.Replace;
+                        if (replace && (preview == null || preview.Sample.Rows.Count == 0))
+                            throw new InvalidOperationException("Preview a query that returns rows before replacing data.");
+                        string action = replace ? "Remove all existing rows and replace them with this query's results" :
+                            target.Mode == TransferMode.SchemaOnly ? "Create a new table without copying rows" : "Append query results";
+                        if (MessageBox.Show(Window.GetWindow(this), action + "?\n\n" + target.Display +
+                            (replace ? target.Provider == TransferProvider.MySql ?
+                                "\n\nThis deletes all destination rows and can fire DELETE triggers." :
+                                target.Provider == TransferProvider.PostgreSql ?
+                                "\n\nThis truncates the table without resetting sequences. PostgreSQL generates sequence-backed IDs." :
+                                "\n\nThis truncates the table and resets identity values." : ""), "Confirm transfer",
+                            MessageBoxButton.YesNo, replace ? MessageBoxImage.Warning : MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
                     }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                MessageBox.Show("Data transfer has been cancelled.", "DataTransferWindow");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Something went wrong: {ex.Message}", "DataTransferWindow");
-            }
-            finally
-            {
-                // Restore the buttons and stop the stopwatch.
-                ButtonToPsql_CopyData.Visibility = System.Windows.Visibility.Visible;
-                ButtonToPsql_Cancel.Visibility = System.Windows.Visibility.Collapsed;
-                stopwatch.Stop();
-            }
-        }
+                    else InvalidatePreview();
 
-
-        private void ButtonToPsql_Cancel_Click(object sender, RoutedEventArgs e)
-        {
-            _cancellationTokenSource.Cancel();
-        }
-
-        private void Button_SelectSourceToPsql_Click(object sender, RoutedEventArgs e)
-        {
-            var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
-
-            sourceConnectionStringPsql = ci.FullConnectionString;
-
-            Label_SourceDescriptionToPsql.Content = $"Server: [{ci.ServerName}] / Database: [{ci.Database}]";
-            SetCopyCommandAvailabilityToPsql();
-        }
-
-        private async void ButtonToMySql_CopyData_Click(object sender, RoutedEventArgs e)
-        {
-            if (string.IsNullOrEmpty(TextBox_TargetTableToMySql.Text))
-            {
-                TextBox_TargetTableToMySql.Text = $"data_export_{DateTime.Now:yyyyddMMHHmmss}";
-            }
-
-            _cancellationTokenSource = new CancellationTokenSource();
-            CancellationToken cancellationToken = _cancellationTokenSource.Token;
-
-            stopwatch = Stopwatch.StartNew();
-
-            ButtonToMySql_CopyData.Visibility = System.Windows.Visibility.Collapsed;
-            ButtonToMySql_Cancel.Visibility = System.Windows.Visibility.Visible;
-
-            try
-            {
-                TextRange textRange = new TextRange(RichTextBox_SourceQueryToMySql.Document.ContentStart,
-                                                    RichTextBox_SourceQueryToMySql.Document.ContentEnd);
-                string sqlQuery = textRange.Text;
-                string targetTable = TextBox_TargetTableToMySql.Text;
-                string targetMySqlConnString = BuildTargetMySqlConnectionString();
-
-                using (var sqlConn = new SqlConnection(sourceConnectionStringMySql))
-                {
-                    await sqlConn.OpenAsync(cancellationToken);
-                    using (var sqlCmd = new SqlCommand(sqlQuery, sqlConn))
+                    SetBusy(true);
+                    Status.Text = "Running source query...";
+                    TransferPreview sample = null;
+                    long rows = await Task.Run(async () =>
                     {
-                        sqlCmd.CommandTimeout = 0;
-                        using (var reader = await sqlCmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken))
+                        using (var connection = TransferEngine.Connect(source, sourceConnection))
                         {
-                            DataTable schemaTable = reader.GetSchemaTable();
-                            if (schemaTable == null)
-                                throw new Exception("Failed to retrieve schema from SQL Server.");
-
-                            StringBuilder createTableQuery = new StringBuilder($"CREATE TABLE IF NOT EXISTS `{targetTable}` (");
-                            StringBuilder columnList = new StringBuilder();
-
-                            foreach (DataRow row in schemaTable.Rows)
+                            await connection.OpenAsync(token);
+                            using (var command = connection.CreateCommand())
                             {
-                                string columnName = row["ColumnName"].ToString();
-                                var clrType = (Type)row["DataType"];
-                                string mysqlType = MapClrToMySqlType(clrType);
-
-                                createTableQuery.Append($"`{columnName}` {mysqlType}, ");
-                                columnList.Append($"`{columnName}`,");
-                            }
-
-                            createTableQuery.Length -= 2;
-                            createTableQuery.Append(");");
-                            columnList.Length--;
-
-                            using (var mySqlConn = new MySqlConnection(targetMySqlConnString))
-                            {
-                                await mySqlConn.OpenAsync(cancellationToken);
-
-                                if (CheckBox_CreateTargetTableToMySql.IsChecked == true)
+                                command.CommandTimeout = 0;
+                                command.CommandText = sql;
+                                using (var reader = await command.ExecuteReaderAsync(CommandBehavior.SingleResult, token))
                                 {
-                                    using (var createCmd = new MySqlCommand(createTableQuery.ToString(), mySqlConn))
+                                    if (sampleOnly)
                                     {
-                                        await createCmd.ExecuteNonQueryAsync(cancellationToken);
+                                        sample = await TransferEngine.PreviewAsync(reader, destination, token);
+                                        // Stop producing rows after the preview sample.
+                                        if (sample.Sample.Rows.Count == 25) command.Cancel();
+                                        return 0L;
                                     }
-                                }
-
-                                if (CheckBox_TruncateTargetTableToMySql.IsChecked == true)
-                                {
-                                    using (var truncateCmd = new MySqlCommand($"TRUNCATE TABLE `{targetTable}`;", mySqlConn))
+                                    var columns = TransferEngine.Describe(reader, destination);
+                                    if (target.Mode == TransferMode.SchemaOnly)
                                     {
-                                        await truncateCmd.ExecuteNonQueryAsync(cancellationToken);
+                                        command.Cancel();
+                                        reader.Close();
                                     }
-                                }
-
-                                if (CheckBox_SkipDataCopyToMySql.IsChecked == false)
-                                {
-                                    //using (var localInfileCmd = new MySqlCommand("SET GLOBAL local_infile=1;", mySqlConn))
-                                    //{
-                                    //    await localInfileCmd.ExecuteNonQueryAsync(cancellationToken);
-                                    //}
-
-                                    using (var localInfileCheckCmd = new MySqlCommand("SHOW VARIABLES LIKE 'local_infile';", mySqlConn))
-                                    using (var localInfileReader = await localInfileCheckCmd.ExecuteReaderAsync(cancellationToken))
-                                    {
-                                        if (await localInfileReader.ReadAsync(cancellationToken))
-                                        {
-                                            string localInfileValue = localInfileReader.GetString("Value");
-                                            if (!string.Equals(localInfileValue, "ON", StringComparison.OrdinalIgnoreCase) &&
-                                                !string.Equals(localInfileValue, "1", StringComparison.OrdinalIgnoreCase))
-                                            {
-                                                MessageBox.Show(
-                                                    "MySQL local infile is disabled. Enable local_infile on the server (and ensure AllowLoadLocalInfile is true) to use bulk copy.",
-                                                    "DataTransferWindow");
-                                                return;
-                                            }
-                                        }
-                                    }
-
-                                    var bulkCopy = new MySqlBulkCopy(mySqlConn)
-                                    {
-                                        DestinationTableName = targetTable,
-                                        BulkCopyTimeout = 0,
-                                        NotifyAfter = 10000
-                                    };
-
-                                    bulkCopy.MySqlRowsCopied += async (s, args) =>
-                                    {
-                                        await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                                        TimeSpan elapsed = stopwatch.Elapsed;
-                                        Label_CopyProgressToMySql.Content = $"Rows copied: {args.RowsCopied:#,0} in {(int)elapsed.TotalSeconds:#,0} sec.";
-                                    };
-
-                                    foreach (DataRow row in schemaTable.Rows)
-                                    {
-                                        string columnName = row["ColumnName"].ToString();
-                                        int sourceOrdinal = Convert.ToInt32(row["ColumnOrdinal"]);
-                                        bulkCopy.ColumnMappings.Add(new MySqlBulkCopyColumnMapping(sourceOrdinal, columnName));
-                                    }
-
-                                    var result = await bulkCopy.WriteToServerAsync(reader, cancellationToken);
-
-                                    TimeSpan totalElapsed = stopwatch.Elapsed;
-                                    Label_CopyProgressToMySql.Content =
-                                        $"Completed | Total rows copied: {result.RowsInserted:#,0} in {(int)totalElapsed.TotalSeconds:#,0} sec.";
+                                    TransferEngine.CheckPreview(columns, reviewed);
+                                    return await TransferEngine.WriteAsync(target, reader, columns, progress, token);
                                 }
                             }
                         }
-                    }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                MessageBox.Show("Data transfer has been cancelled.", "DataTransferWindow");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Something went wrong: {ex.Message}", "DataTransferWindow");
-            }
-            finally
-            {
-                ButtonToMySql_CopyData.Visibility = System.Windows.Visibility.Visible;
-                ButtonToMySql_Cancel.Visibility = System.Windows.Visibility.Collapsed;
-                stopwatch.Stop();
-            }
-        }
-
-        private void ButtonToMySql_Cancel_Click(object sender, RoutedEventArgs e)
-        {
-            _cancellationTokenSource.Cancel();
-        }
-
-        private async void ButtonFromPsql_CopyData_Click(object sender, RoutedEventArgs e)
-        {
-            if (string.IsNullOrEmpty(TextBox_TargetTableFromPsql.Text))
-            {
-                TextBox_TargetTableFromPsql.Text = $"data_import_{DateTime.Now:yyyyddMMHHmmss}";
-            }
-
-            _cancellationTokenSource = new CancellationTokenSource();
-            CancellationToken cancellationToken = _cancellationTokenSource.Token;
-            stopwatch = Stopwatch.StartNew();
-
-            ButtonFromPsql_CopyData.Visibility = System.Windows.Visibility.Collapsed;
-            ButtonFromPsql_Cancel.Visibility = System.Windows.Visibility.Visible;
-
-            try
-            {
-                TextRange textRange = new TextRange(RichTextBox_SourceQueryFromPsql.Document.ContentStart,
-                                                    RichTextBox_SourceQueryFromPsql.Document.ContentEnd);
-                string sqlQuery = textRange.Text;
-                string targetTable = TextBox_TargetTableFromPsql.Text;
-                sourceConnectionStringFromPsql = BuildSourcePostgresConnectionString();
-
-                using (var npgConn = new NpgsqlConnection(sourceConnectionStringFromPsql))
-                {
-                    await npgConn.OpenAsync(cancellationToken);
-                    using (var cmd = new NpgsqlCommand(sqlQuery, npgConn))
+                    }, token);
+                    if (disposed) return;
+                    if (sampleOnly)
                     {
-                        cmd.CommandTimeout = 0;
-                        using (var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken))
-                        {
-                            DataTable schemaTable = reader.GetSchemaTable();
-                            if (schemaTable == null)
-                                throw new Exception("Failed to retrieve schema from PostgreSQL.");
-
-                            string targetColumns = "";
-                            foreach (DataRow schemaRow in schemaTable.Rows)
-                            {
-                                string columnName = schemaRow["ColumnName"].ToString();
-                                var clrType = (Type)schemaRow["DataType"];
-                                string sqlDataTypeName = MapClrToSqlServerType(clrType);
-
-                                targetColumns += (targetColumns == "" ? "" : ",\n");
-                                targetColumns += $"[{columnName}] {sqlDataTypeName}";
-                            }
-
-                            string targetTableCommand =
-                                $"IF OBJECT_ID('{targetTable}') IS NULL \n" +
-                                $"CREATE TABLE {targetTable} ({targetColumns})";
-
-                            using (SqlConnection targetConn = new SqlConnection(targetConnectionStringFromPsql))
-                            {
-                                await targetConn.OpenAsync(cancellationToken);
-
-                                if (CheckBox_CreateTargetTableFromPsql.IsChecked == true)
-                                {
-                                    using (SqlCommand targetCmd = new SqlCommand(targetTableCommand, targetConn))
-                                    {
-                                        await targetCmd.ExecuteNonQueryAsync(cancellationToken);
-                                    }
-                                }
-
-                                if (CheckBox_TruncateTargetTableFromPsql.IsChecked == true)
-                                {
-                                    using (SqlCommand truncateCmd = new SqlCommand($"TRUNCATE TABLE {targetTable};", targetConn))
-                                    {
-                                        await truncateCmd.ExecuteNonQueryAsync(cancellationToken);
-                                    }
-                                }
-
-                                if (CheckBox_SkipDataCopyFromPsql.IsChecked == false)
-                                {
-                                    SqlBulkCopyOptions options = SqlBulkCopyOptions.Default;
-
-                                    if (KeepIdentityOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.KeepIdentity;
-
-                                    if (CheckConstraintsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.CheckConstraints;
-
-                                    if (TableLockOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.TableLock;
-
-                                    if (KeepNullsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.KeepNulls;
-
-                                    if (FireTriggersOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.FireTriggers;
-
-                                    if (AllowEncryptedValueModificationsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.AllowEncryptedValueModifications;
-
-                                    using (SqlBulkCopy bulkCopy = new SqlBulkCopy(targetConn, options, null))
-                                    {
-                                        bulkCopy.DestinationTableName = targetTable;
-                                        bulkCopy.BatchSize = 10000;
-                                        bulkCopy.NotifyAfter = 10000;
-
-                                        bulkCopy.SqlRowsCopied += async (s, args) =>
-                                        {
-                                            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                                            TimeSpan elapsed = stopwatch.Elapsed;
-                                            Label_CopyProgressFromPsql.Content = $"Rows copied: {args.RowsCopied:#,0} in {(int)elapsed.TotalSeconds:#,0} sec.";
-                                        };
-
-                                        foreach (DataRow schemaRow in schemaTable.Rows)
-                                        {
-                                            string columnName = schemaRow["ColumnName"].ToString();
-                                            bulkCopy.ColumnMappings.Add(columnName, columnName);
-                                        }
-
-                                        await bulkCopy.WriteToServerAsync(reader, cancellationToken);
-
-                                        long totalRowsCopied = SqlBulkCopyHelper.GetRowsCopied(bulkCopy);
-                                        TimeSpan ts = stopwatch.Elapsed;
-                                        Label_CopyProgressFromPsql.Content = $"Completed | Total rows copied: {totalRowsCopied:#,0} in {(int)ts.TotalSeconds:#,0} sec.";
-                                    }
-                                }
-                            }
-                        }
+                        preview = sample;
+                        Mappings.ItemsSource = sample.Columns;
+                        Sample.ItemsSource = sample.Sample.DefaultView;
+                        SampleTab.IsEnabled = MapTab.IsEnabled = true;
+                        Tabs.SelectedItem = MapTab;
+                        Status.Text = $"{sample.Columns.Count:N0} columns and {sample.Sample.Rows.Count:N0} sample rows. Review the mappings before running.";
                     }
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                MessageBox.Show("Data transfer has been cancelled.", "DataTransferWindow");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Something went wrong: {ex.Message}", "DataTransferWindow");
-            }
-            finally
-            {
-                ButtonFromPsql_CopyData.Visibility = System.Windows.Visibility.Visible;
-                ButtonFromPsql_Cancel.Visibility = System.Windows.Visibility.Collapsed;
-                stopwatch.Stop();
-            }
-        }
-
-        private void ButtonFromPsql_Cancel_Click(object sender, RoutedEventArgs e)
-        {
-            _cancellationTokenSource.Cancel();
-        }
-
-        private async void ButtonFromMySql_CopyData_Click(object sender, RoutedEventArgs e)
-        {
-            if (string.IsNullOrEmpty(TextBox_TargetTableFromMySql.Text))
-            {
-                TextBox_TargetTableFromMySql.Text = $"data_import_{DateTime.Now:yyyyddMMHHmmss}";
-            }
-
-            _cancellationTokenSource = new CancellationTokenSource();
-            CancellationToken cancellationToken = _cancellationTokenSource.Token;
-            stopwatch = Stopwatch.StartNew();
-
-            ButtonFromMySql_CopyData.Visibility = System.Windows.Visibility.Collapsed;
-            ButtonFromMySql_Cancel.Visibility = System.Windows.Visibility.Visible;
-
-            try
-            {
-                TextRange textRange = new TextRange(RichTextBox_SourceQueryFromMySql.Document.ContentStart,
-                                                    RichTextBox_SourceQueryFromMySql.Document.ContentEnd);
-                string sqlQuery = textRange.Text;
-                string targetTable = TextBox_TargetTableFromMySql.Text;
-                sourceConnectionStringFromMySql = BuildSourceMySqlConnectionString();
-
-                using (var mySqlConn = new MySqlConnection(sourceConnectionStringFromMySql))
-                {
-                    await mySqlConn.OpenAsync(cancellationToken);
-                    using (var cmd = new MySqlCommand(sqlQuery, mySqlConn))
+                    else
                     {
-                        cmd.CommandTimeout = 0;
-                        using (var reader = await cmd.ExecuteReaderAsync(CommandBehavior.SequentialAccess, cancellationToken))
-                        {
-                            DataTable schemaTable = reader.GetSchemaTable();
-                            if (schemaTable == null)
-                                throw new Exception("Failed to retrieve schema from MySQL.");
-
-                            string targetColumns = "";
-                            foreach (DataRow schemaRow in schemaTable.Rows)
-                            {
-                                string columnName = schemaRow["ColumnName"].ToString();
-                                var clrType = (Type)schemaRow["DataType"];
-                                string sqlDataTypeName = MapClrToSqlServerType(clrType);
-
-                                targetColumns += (targetColumns == "" ? "" : ",\n");
-                                targetColumns += $"[{columnName}] {sqlDataTypeName}";
-                            }
-
-                            string targetTableCommand =
-                                $"IF OBJECT_ID('{targetTable}') IS NULL \n" +
-                                $"CREATE TABLE {targetTable} ({targetColumns})";
-
-                            using (SqlConnection targetConn = new SqlConnection(targetConnectionStringFromMySql))
-                            {
-                                await targetConn.OpenAsync(cancellationToken);
-
-                                if (CheckBox_CreateTargetTableFromMySql.IsChecked == true)
-                                {
-                                    using (SqlCommand targetCmd = new SqlCommand(targetTableCommand, targetConn))
-                                    {
-                                        await targetCmd.ExecuteNonQueryAsync(cancellationToken);
-                                    }
-                                }
-
-                                if (CheckBox_TruncateTargetTableFromMySql.IsChecked == true)
-                                {
-                                    using (SqlCommand truncateCmd = new SqlCommand($"TRUNCATE TABLE {targetTable};", targetConn))
-                                    {
-                                        await truncateCmd.ExecuteNonQueryAsync(cancellationToken);
-                                    }
-                                }
-
-                                if (CheckBox_SkipDataCopyFromMySql.IsChecked == false)
-                                {
-                                    SqlBulkCopyOptions options = SqlBulkCopyOptions.Default;
-
-                                    if (KeepIdentityOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.KeepIdentity;
-
-                                    if (CheckConstraintsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.CheckConstraints;
-
-                                    if (TableLockOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.TableLock;
-
-                                    if (KeepNullsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.KeepNulls;
-
-                                    if (FireTriggersOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.FireTriggers;
-
-                                    if (AllowEncryptedValueModificationsOption.IsChecked == true)
-                                        options |= SqlBulkCopyOptions.AllowEncryptedValueModifications;
-
-                                    using (SqlBulkCopy bulkCopy = new SqlBulkCopy(targetConn, options, null))
-                                    {
-                                        bulkCopy.DestinationTableName = targetTable;
-                                        bulkCopy.BatchSize = 10000;
-                                        bulkCopy.NotifyAfter = 10000;
-
-                                        bulkCopy.SqlRowsCopied += async (s, args) =>
-                                        {
-                                            await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync(cancellationToken);
-                                            TimeSpan elapsed = stopwatch.Elapsed;
-                                            Label_CopyProgressFromMySql.Content = $"Rows copied: {args.RowsCopied:#,0} in {(int)elapsed.TotalSeconds:#,0} sec.";
-                                        };
-
-                                        foreach (DataRow schemaRow in schemaTable.Rows)
-                                        {
-                                            string columnName = schemaRow["ColumnName"].ToString();
-                                            bulkCopy.ColumnMappings.Add(columnName, columnName);
-                                        }
-
-                                        await bulkCopy.WriteToServerAsync(reader, cancellationToken);
-
-                                        long totalRowsCopied = SqlBulkCopyHelper.GetRowsCopied(bulkCopy);
-                                        TimeSpan ts = stopwatch.Elapsed;
-                                        Label_CopyProgressFromMySql.Content = $"Completed | Total rows copied: {totalRowsCopied:#,0} in {(int)ts.TotalSeconds:#,0} sec.";
-                                    }
-                                }
-                            }
-                        }
+                        Status.Text = (target.Mode == TransferMode.SchemaOnly ? "Created " : $"{rows:N0} rows copied to ") +
+                            target.Display + $" in {watch.Elapsed.TotalSeconds:N1} s.";
                     }
                 }
-            }
-            catch (OperationCanceledException)
-            {
-                MessageBox.Show("Data transfer has been cancelled.", "DataTransferWindow");
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Something went wrong: {ex.Message}", "DataTransferWindow");
-            }
-            finally
-            {
-                ButtonFromMySql_CopyData.Visibility = System.Windows.Visibility.Visible;
-                ButtonFromMySql_Cancel.Visibility = System.Windows.Visibility.Collapsed;
-                stopwatch.Stop();
+                catch (OperationCanceledException) { Status.Text = "Operation cancelled."; }
+                catch (Exception ex) { Status.Text = ex.Message; }
+                finally
+                {
+                    operation = null;
+                    if (!disposed) SetBusy(false);
+                }
             }
         }
 
-        private void ButtonFromMySql_Cancel_Click(object sender, RoutedEventArgs e)
+        private void SampleColumn(object sender, DataGridAutoGeneratingColumnEventArgs e)
         {
-            _cancellationTokenSource.Cancel();
+            if (preview?.Sample.Columns.Contains(e.PropertyName) == true)
+                e.Column.Header = preview.Sample.Columns[e.PropertyName].Caption;
+        }
+
+        private void SetBusy(bool busy)
+        {
+            Setup.IsEnabled = !busy;
+            RunButton.Visibility = PreviewButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+            Busy.Visibility = CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+            CancelButton.IsEnabled = busy;
+        }
+
+        private void CancelClick(object sender, RoutedEventArgs e)
+        {
+            CancelButton.IsEnabled = false;
+            Status.Text = "Cancelling...";
+            operation?.Cancel();
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            operation?.Cancel();
+            theme.Dispose();
         }
     }
 }

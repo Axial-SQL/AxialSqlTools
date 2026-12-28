@@ -1,18 +1,9 @@
-﻿<UserControl x:Class="AxialSqlTools.QueryHistoryWindowControl"
+<UserControl x:Class="AxialSqlTools.QueryHistoryWindowControl"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
              xmlns:local="clr-namespace:AxialSqlTools"
-             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-             xmlns:vsshell="clr-namespace:Microsoft.VisualStudio.Shell;assembly=Microsoft.VisualStudio.Shell.15.0"
-             mc:Ignorable="d"
-             d:DesignHeight="800"
-             d:DesignWidth="1000"
-             Name="MyToolWindow"
-             Background="{DynamicResource AxialThemeBackgroundBrush}"
-             Foreground="{DynamicResource AxialThemeForegroundBrush}">
-
+             Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -20,185 +11,91 @@
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </UserControl.Resources>
-
-    <DockPanel Background="{DynamicResource AxialThemeBackgroundBrush}">
-        <StackPanel DockPanel.Dock="Top"
-                    Orientation="Horizontal"
-                    Background="{DynamicResource AxialThemeHeaderBackgroundBrush}">
-            <TextBlock Margin="5"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Top"
-                       FontWeight="Bold"
-                       FontSize="18"
-                       Text="Query History" />
-            <TextBlock Margin="10"
-                       HorizontalAlignment="Left">
-                <Run Text="Feature description in" />
-                <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Query-History"
-                           RequestNavigate="WikiLink_RequestNavigate">
-                    <Run Text="Wiki" />
-                </Hyperlink>
-            </TextBlock>
-        </StackPanel>
-
-        <Grid>
-        <!-- Main grid has three rows: 
-             Row 0 = Auto (filter controls split into two lines)
-             Row 1 = *    (result count + DataGrid)
-             Row 2 = 2*   (full SQL code)
-        -->
+    <Grid Margin="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="3*" MinHeight="64"/>
+            <RowDefinition Height="5"/>
+            <RowDefinition Height="2*" MinHeight="72"/>
         </Grid.RowDefinitions>
-
-        <!-- ==============
-             Row 0: FILTER CONTROLS
-             ============== -->
-        <Grid Grid.Row="0" Margin="5">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <!-- First filter row -->
-                <RowDefinition Height="Auto"/>
-                <!-- Second filter row -->
-            </Grid.RowDefinitions>
-
-            <!-- First filter row: From date, Server, Query -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <Label Content="From:"  Width="40" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                <DatePicker Width="132"
-                            SelectedDate="{Binding FilterFromDate, Mode=TwoWay}"
-                            SelectedDateChanged="DatePicker_SelectedDateChanged"/>
-
-                <Label Content="Server:"  Width="70" VerticalAlignment="Center" Margin="16,0,4,0"/>
-                <TextBox Width="160"
-                         Text="{Binding FilterServer, UpdateSourceTrigger=PropertyChanged}"
-                         ToolTip="Enter server name (or part of it)"
-                         KeyDown="TextBox_KeyDown"
-                         VerticalContentAlignment="Center"/>
-
-                <Label Content="Query:" VerticalAlignment="Center" Margin="16,0,4,0"/>
-                <TextBox Width="300"
-                         Text="{Binding FilterQueryText, UpdateSourceTrigger=PropertyChanged}"
-                         ToolTip="Enter text to filter QueryText"
-                         KeyDown="TextBox_KeyDown"
-                         VerticalContentAlignment="Center"/>
+        <StackPanel Name="Filters" KeyDown="FilterKeyDown">
+            <DockPanel Margin="0,0,0,6">
+                <Button DockPanel.Dock="Right" Content="Clear" Margin="6,0,0,0" Click="Clear"/>
+                <Button DockPanel.Dock="Right" Content="Refresh" Margin="6,0,0,0" Click="Refresh" Style="{DynamicResource AxialPrimaryButtonStyle}"/>
+                <TextBlock Text="SQL contains" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <TextBox Name="Query" VerticalContentAlignment="Center" AutomationProperties.Name="SQL contains"/>
+            </DockPanel>
+            <WrapPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,10,5">
+                    <TextBlock Text="Server" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <TextBox Name="Server" Width="140" VerticalContentAlignment="Center" AutomationProperties.Name="Server"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,10,5">
+                    <TextBlock Text="Database" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <TextBox Name="Database" Width="128" VerticalContentAlignment="Center" AutomationProperties.Name="Database"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,0,10,5" ToolTip="Minimum duration in milliseconds, calculated from start and finish times">
+                    <TextBlock Text="Min ms" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <TextBox Name="MinMs" Width="68" VerticalContentAlignment="Center" AutomationProperties.Name="Minimum duration in milliseconds"/>
+                </StackPanel>
+                <CheckBox Name="Failed" Content="Failures only" VerticalAlignment="Center" Margin="0,0,10,5"
+                          ToolTip="Failed, errored, halted or timed-out executions"/>
+                <ComboBox Name="Range" Margin="0,0,8,5" SelectedIndex="0" SelectionChanged="RangeChanged" AutomationProperties.Name="Date range">
+                    <ComboBoxItem Content="All dates"/><ComboBoxItem Content="Today"/><ComboBoxItem Content="Last 7 days"/>
+                    <ComboBoxItem Content="Last 30 days"/><ComboBoxItem Content="Custom dates"/>
+                </ComboBox>
+                <WrapPanel Name="Dates" Visibility="Collapsed">
+                    <DatePicker Name="From" Width="128" Margin="0,0,5,5" AutomationProperties.Name="From date"/>
+                    <TextBlock Text="to" VerticalAlignment="Center" Margin="0,0,5,5"/>
+                    <DatePicker Name="To" Width="128" Margin="0,0,0,5" AutomationProperties.Name="To date"/>
+                </WrapPanel>
+            </WrapPanel>
+        </StackPanel>
+        <DockPanel Grid.Row="1" Margin="0,0,0,5">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Name="Stop" Content="Cancel" Visibility="Collapsed" Click="Cancel" Margin="0,0,6,0"/>
+                <Button Name="Previous" Content="Previous" Click="PageBack" IsEnabled="False"/>
+                <TextBlock Name="PageNumber" Margin="8,0" VerticalAlignment="Center"/>
+                <Button Name="Next" Content="Next" Click="PageForward" IsEnabled="False"/>
             </StackPanel>
-
-            <!-- Second filter row: To date, Database, Buttons -->
-            <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,6,0,0">
-                <Label Content="To:" Width="40" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                <DatePicker Width="132"
-                            SelectedDate="{Binding FilterToDate, Mode=TwoWay}"
-                            SelectedDateChanged="DatePicker_SelectedDateChanged"/>
-
-                <Label Content="Database:" Width="70" VerticalAlignment="Center" Margin="16,0,4,0"/>
-                <TextBox Width="160"
-                         Text="{Binding FilterDatabase, UpdateSourceTrigger=PropertyChanged}"
-                         ToolTip="Enter database name (or part of it)"
-                         KeyDown="TextBox_KeyDown"
-                         VerticalContentAlignment="Center"/>
-
-                <Button Content="Refresh"
-                        Margin="65,0,4,0"
-                        Width="90"
-                        Style="{DynamicResource AxialPrimaryButtonStyle}"
-                        Command="{Binding RefreshCommand}"/>
-
-                <Button Content="Clear"
-                    Width="90"
-                        Command="{Binding ClearFilterCommand}"/>
-            </StackPanel>
-        </Grid>
-
-        <!-- =====================================
-             Row 1: RESULT COUNT + DATA GRID
-             ===================================== -->
-        <Grid Grid.Row="1">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-
-            <!-- Result count -->
-            <TextBlock Grid.Row="0"
-                       Margin="5,0,0,6"
-                       FontWeight="Bold"
-                       Text="{Binding QueryHistoryRecords.Count, StringFormat={}{0} Result(s)}"/>
-
-            <!-- DataGrid -->
-            <DataGrid Grid.Row="1"
-                      Margin="5"
-                      IsReadOnly="True"
-                      ItemsSource="{Binding QueryHistoryRecords}"
-                      SelectedItem="{Binding SelectedRecord, Mode=TwoWay}"
-                      AutoGenerateColumns="False"
-                    SelectionMode="Single"
-                    Style="{DynamicResource AxialThemedDataGridStyle}"
-                    ColumnHeaderStyle="{DynamicResource AxialThemedDataGridColumnHeaderStyle}"
-                    CellStyle="{DynamicResource AxialThemedDataGridCellStyle}"
-                    RowStyle="{DynamicResource AxialThemedDataGridRowStyle}">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="ID"
-                                        Binding="{Binding Id}"
-                                        Width="Auto"/>
-                    <DataGridTextColumn Header="StartTime"
-                                        Binding="{Binding Date}"
-                                        Width="160"/>
-                    <DataGridTextColumn Header="FinishTime"
-                                        Binding="{Binding FinishTime}"
-                                        Width="160"/>
-                    <DataGridTextColumn Header="Elapsed"
-                                        Binding="{Binding ElapsedTime}"
-                                        Width="Auto"/>
-                    <DataGridTextColumn Header="Rows"
-                                        Binding="{Binding TotalRowsReturned}"
-                                        Width="Auto"/>
-                    <DataGridTextColumn Header="Result"
-                                        Binding="{Binding ExecResult}"
-                                        Width="Auto"/>
-                    <DataGridTextColumn Header="Server"
-                                        Binding="{Binding DataSource}"
-                                        Width="160"/>
-                    <DataGridTextColumn Header="Database"
-                                        Binding="{Binding DatabaseName}"
-                                        Width="160"/>
-                    <DataGridTextColumn Header="Login"
-                                        Binding="{Binding LoginName}"
-                                        Width="Auto"/>
-                    <DataGridTextColumn Header="Workstation"
-                                        Binding="{Binding WorkstationId}"
-                                        Width="Auto"/>
-                    <DataGridTextColumn Header="Query (short)"
-                                        Binding="{Binding QueryTextShort}"
-                                        Width="300"
-                                        MaxWidth="300">
-                        <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Foreground" Value="{DynamicResource AxialThemeForegroundBrush}"/>
-                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                                <Setter Property="TextWrapping" Value="Wrap"/>
-                                <Setter Property="LineHeight" Value="16"/>
-                                <Setter Property="MaxHeight" Value="32"/>
-                            </Style>
-                        </DataGridTextColumn.ElementStyle>
-                    </DataGridTextColumn>
-                </DataGrid.Columns>
-            </DataGrid>
-        </Grid>
-
-        <!-- ================================
-             Row 2: FULL SQL CODE VIEWER
-             ================================ -->
-        <avalonedit:TextEditor x:Name="QueryTextPreview"
-                 Grid.Row="2"
-                 Margin="5"
-                 Style="{StaticResource AxialSqlEditorStyle}"
-                 local:SqlEditorSupport.PreviewText="{Binding SelectedRecord.QueryText, Mode=OneWay, TargetNullValue='', FallbackValue=''}"
-                 IsReadOnly="True"
-                 WordWrap="True"
-                 AutomationProperties.Name="Selected query SQL"/>
-        </Grid>
-    </DockPanel>
+            <TextBlock DockPanel.Dock="Right" VerticalAlignment="Center" Margin="6,0,10,0">
+                <Hyperlink NavigateUri="https://github.com/Axial-SQL/AxialSqlTools/wiki/Query-History" RequestNavigate="Help">Help</Hyperlink>
+            </TextBlock>
+            <TextBlock Name="Status" VerticalAlignment="Center" TextWrapping="Wrap" FontWeight="SemiBold"/>
+        </DockPanel>
+        <DataGrid Grid.Row="2" x:Name="History" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                  SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column" CanUserSortColumns="False"
+                  PreviewMouseRightButtonDown="SelectRow" SelectionChanged="SelectionChanged" PreviewKeyDown="HistoryKeyDown" MouseDoubleClick="OpenRow"
+                  AutomationProperties.Name="Query history">
+            <DataGrid.ContextMenu>
+                <ContextMenu Opened="HistoryMenuOpened">
+                    <MenuItem Name="OpenItem" Header="Open in New Query" InputGestureText="Enter" Click="OpenQuery"/>
+                    <MenuItem Name="CopyItem" Header="Copy SQL" Click="CopyQuery"/>
+                </ContextMenu>
+            </DataGrid.ContextMenu>
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="Started" Width="138" Binding="{Binding Date, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}"/>
+                <DataGridTextColumn Header="SQL" Width="3*" MinWidth="130" Binding="{Binding QueryTextShort}" FontFamily="Consolas"/>
+                <DataGridTextColumn Header="Server" Width="1.25*" MinWidth="90" Binding="{Binding DataSource}"/>
+                <DataGridTextColumn Header="Database" Width="1.1*" MinWidth="84" Binding="{Binding DatabaseName}"/>
+                <DataGridTextColumn Header="Elapsed" Width="Auto" Binding="{Binding ElapsedTime}"/>
+                <DataGridTextColumn Header="Rows" Width="Auto" Binding="{Binding TotalRowsReturned,StringFormat={}{0:N0}}"/>
+                <DataGridTextColumn Header="Result" Width="Auto" Binding="{Binding ExecResult}"/>
+            </DataGrid.Columns>
+        </DataGrid>
+        <GridSplitter Grid.Row="3" HorizontalAlignment="Stretch" ResizeDirection="Rows"/>
+        <DockPanel Grid.Row="4">
+            <DockPanel DockPanel.Dock="Top" Margin="0,2,0,5">
+                <Button Name="Open" DockPanel.Dock="Right" Content="Open in New Query" Click="OpenQuery" IsEnabled="False"
+                        ToolTip="Open without executing. Check the SSMS connection before running historical SQL."/>
+                <Button Name="Copy" DockPanel.Dock="Right" Content="Copy SQL" Margin="0,0,6,0" Click="CopyQuery" IsEnabled="False"/>
+                <CheckBox DockPanel.Dock="Right" Name="Wrap" Content="Wrap" VerticalAlignment="Center" Margin="6,0,10,0"/>
+                <TextBlock Name="Details" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            </DockPanel>
+            <avalonedit:TextEditor Name="QueryTextPreview" Style="{StaticResource AxialSqlEditorStyle}" IsReadOnly="True"
+                local:SqlEditorSupport.PreviewText="{Binding SelectedItem.QueryText, ElementName=History, Mode=OneWay, TargetNullValue='', FallbackValue=''}"
+                WordWrap="{Binding IsChecked, ElementName=Wrap}" AutomationProperties.Name="Selected query SQL"/>
+        </DockPanel>
+    </Grid>
 </UserControl>

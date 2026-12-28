@@ -126,8 +126,12 @@
                         <Button x:Name="SelectCategoryButton" Content="Select all in category" ToolTip="Select every row in this category across all pages for synchronization." Click="SelectCategoryClick" Margin="0,0,6,5"/>
                         <Button x:Name="ClearCategoryButton" Content="Clear category" ToolTip="Clear synchronization selection across all pages in this category." Click="ClearCategoryClick" Margin="0,0,18,5"/>
                         <Button x:Name="PreviousButton" Content="Previous" Click="PreviousClick" Margin="0,0,6,5"/>
+                        <TextBox x:Name="PageNumber" Width="62" Margin="0,0,4,5" VerticalContentAlignment="Center"
+                                 AutomationProperties.Name="Page number" ToolTip="Enter a page number and press Enter" KeyDown="PageNumberKeyDown"/>
+                        <TextBlock x:Name="PageCount" VerticalAlignment="Center" Margin="0,0,6,5"/>
+                        <Button x:Name="GoButton" Content="Go" Click="GoClick" Margin="0,0,6,5"/>
+                        <Button x:Name="NextButton" Content="Next" Click="NextClick" Margin="0,0,12,5"/>
                         <TextBlock x:Name="PageLabel" VerticalAlignment="Center" Margin="0,0,6,5"/>
-                        <Button x:Name="NextButton" Content="Next" Click="NextClick" Margin="0,0,6,5"/>
                     </WrapPanel>
                     <Grid Grid.Row="2">
                     <DataGrid x:Name="RowsGrid" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"

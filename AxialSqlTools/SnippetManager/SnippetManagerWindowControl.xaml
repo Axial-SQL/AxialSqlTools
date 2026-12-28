@@ -1,191 +1,90 @@
 <UserControl x:Class="AxialSqlTools.SnippetManagerWindowControl"
-    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:local="clr-namespace:AxialSqlTools"
-    Background="{DynamicResource AxialThemeBackgroundBrush}"
-    Foreground="{DynamicResource AxialThemeForegroundBrush}"
-    mc:Ignorable="d"
-    Name="SnippetManagerControl">
-
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:avalonedit="http://icsharpcode.net/sharpdevelop/avalonedit"
+             Background="{DynamicResource AxialThemeBackgroundBrush}" Foreground="{DynamicResource AxialThemeForegroundBrush}"
+             PreviewKeyDown="Shortcut">
     <UserControl.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="/AxialSqlTools;component/Themes/SharedToolWindowTheme.xaml" />
             </ResourceDictionary.MergedDictionaries>
-            <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
         </ResourceDictionary>
     </UserControl.Resources>
-
-    <Grid Margin="5">
+    <Grid Margin="8">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-
-        <!-- Settings Section -->
-        <GroupBox Grid.Row="0" Header="Settings" Margin="0,0,0,5">
-            <Grid Margin="5">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
-
-                <CheckBox Grid.Column="0"
-                          x:Name="chkUseSnippets"
-                          Content="Enable Snippets"
-                          IsChecked="{Binding UseSnippets, Mode=TwoWay}"
-                          VerticalAlignment="Center"
-                          Margin="0,0,15,0"/>
-
-                <TextBlock Grid.Column="1" Text="Trigger Key:"
-                           VerticalAlignment="Center" Margin="0,0,5,0"/>
-                <ComboBox Grid.Column="2"
-                          x:Name="cmbReplaceKey"
-                          SelectedValuePath="Tag"
-                          Width="100"
-                          VerticalAlignment="Center"
-                          Margin="0,0,15,0"
-                          SelectionChanged="cmbReplaceKey_SelectionChanged">
-                    <ComboBoxItem Content="Tab" Tag="Tab"/>
-                    <ComboBoxItem Content="Enter" Tag="Enter"/>
-                    <ComboBoxItem Content="Shift+Enter" Tag="ShiftEnter"/>
-                </ComboBox>
-
-                <TextBlock Grid.Column="3" Text="Cursor Marker:"
-                           VerticalAlignment="Center" Margin="0,0,5,0"/>
-                <TextBox Grid.Column="4"
-                         x:Name="txtCursorMarker"
-                         Text="{Binding CursorMarker, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                         Width="30"
-                         VerticalContentAlignment="Center"
-                         Margin="0,0,15,0"/>
-
-                <Button Grid.Column="5"
-                        Content="Save Settings"
-                        Command="{Binding SaveSettingsCommand}"
-                        Width="90" Height="24"
-                        FontWeight="Bold"/>
-            </Grid>
-        </GroupBox>
-
-        <!-- Action Buttons -->
-        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,5">
-            <Button Content="+ New" Command="{Binding NewCommand}"
-                    Width="70" Height="24" Margin="0,0,5,0" FontWeight="Bold"/>
-            <Button Content="Duplicate" Command="{Binding DuplicateCommand}"
-                    Width="75" Height="24" Margin="0,0,5,0"/>
-            <Button Content="Delete" Command="{Binding DeleteCommand}"
-                    Width="65" Height="24" Margin="0,0,5,0"/>
-            <Button Content="Edit" Command="{Binding EditCommand}"
-                    Width="65" Height="24" Margin="0,0,5,0"/>
-            <Button Content="Import .sql" Command="{Binding ImportLegacyCommand}"
-                    Width="80" Height="24" Margin="0,0,5,0"/>
-        </StackPanel>
-
-        <!-- Main content: fixed-row grid on the left, preview/editor on the right -->
+        <DockPanel Margin="0,0,0,6">
+            <Button DockPanel.Dock="Right" Content="Settings" Click="ToggleSettings" Margin="6,0,0,0"/>
+            <TextBlock Name="Summary" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            <WrapPanel Name="Actions">
+                <Button Name="Add" Content="New" Click="NewSnippet" Margin="0,0,5,0" Style="{DynamicResource AxialPrimaryButtonStyle}"/>
+                <Button Name="Edit" Content="Edit" Click="EditSnippet" Margin="0,0,5,0"/>
+                <Button Name="Duplicate" Content="Duplicate" Click="DuplicateSnippet" Margin="0,0,12,0"/>
+                <Button Name="Import" Content="Import .sql" Click="ImportSnippets" Margin="0,0,5,0"/>
+                <Button Content="Reload" Click="Reload" Margin="0,0,12,0"/>
+                <Button Name="Remove" Content="Delete" Click="DeleteSnippet"/>
+            </WrapPanel>
+        </DockPanel>
+        <WrapPanel Grid.Row="1" Name="Options" Visibility="Collapsed">
+            <CheckBox Name="Enabled" Content="Enable snippets" VerticalAlignment="Center" Margin="0,0,14,8"/>
+            <TextBlock Text="Trigger" VerticalAlignment="Center" Margin="0,0,6,8"/>
+            <ComboBox Name="TriggerKey" SelectedValuePath="Tag" Margin="0,0,14,8" AutomationProperties.Name="Trigger key">
+                <ComboBoxItem Content="Tab" Tag="Tab"/><ComboBoxItem Content="Enter" Tag="Enter"/>
+                <ComboBoxItem Content="Shift+Enter" Tag="ShiftEnter"/><ComboBoxItem Content="Ctrl+Space" Tag="CtrlSpace"/>
+            </ComboBox>
+            <TextBlock Text="Cursor marker" VerticalAlignment="Center" Margin="0,0,6,8"/>
+            <TextBox Name="Marker" MinWidth="40" Margin="0,0,10,8" VerticalContentAlignment="Center" AutomationProperties.Name="Cursor marker"/>
+            <Button Content="Save Settings" Click="SaveSettings" Margin="0,0,0,8"/>
+        </WrapPanel>
         <Grid Grid.Row="2">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="2*" MinWidth="280"/>
-                <ColumnDefinition Width="5"/>
-                <ColumnDefinition Width="3*" MinWidth="360"/>
+                <ColumnDefinition Width="2*" MinWidth="140"/>
+                <ColumnDefinition Width="6"/>
+                <ColumnDefinition Width="3*" MinWidth="220"/>
             </Grid.ColumnDefinitions>
-
-            <!-- DataGrid -->
-            <DataGrid Grid.Column="0"
-                      ItemsSource="{Binding Snippets}"
-                      SelectedItem="{Binding SelectedSnippet, Mode=TwoWay}"
-                      AutoGenerateColumns="False"
-                      IsReadOnly="True"
-                      IsEnabled="{Binding IsEditorReadOnly}"
-                      RowHeight="22"
-                      EnableRowVirtualization="True"
-                      SelectionMode="Single"
-                      CanUserAddRows="False"
-                      CanUserDeleteRows="False"
-                      GridLinesVisibility="Horizontal"
-                      HeadersVisibility="Column"
-                      Margin="0,0,5,0">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Prefix" Binding="{Binding Prefix}" Width="100"/>
-                    <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="200"/>
-                    <DataGridTextColumn Header="Body (preview)" Binding="{Binding Body}" Width="*">
-                        <DataGridTextColumn.ElementStyle>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                            </Style>
-                        </DataGridTextColumn.ElementStyle>
-                    </DataGridTextColumn>
-                </DataGrid.Columns>
-            </DataGrid>
-
-            <!-- Edit Panel -->
-            <GroupBox Grid.Column="2" Header="Snippet"
-                      Visibility="{Binding IsEditing, Converter={StaticResource BoolToVisibility}}"
-                      Margin="0,0,0,0">
-                <Grid Margin="5">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*" MinHeight="100"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="80"/>
-                        <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Prefix:"
-                               VerticalAlignment="Center" Margin="0,0,0,5"/>
-                    <TextBox Grid.Row="0" Grid.Column="1"
-                             Text="{Binding EditPrefix, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             IsReadOnly="{Binding IsEditorReadOnly}"
-                             Margin="0,0,0,5" VerticalContentAlignment="Center"/>
-
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="Description:"
-                               VerticalAlignment="Center" Margin="0,0,0,5"/>
-                    <TextBox Grid.Row="1" Grid.Column="1"
-                             Text="{Binding EditDescription, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             IsReadOnly="{Binding IsEditorReadOnly}"
-                             Margin="0,0,0,5" VerticalContentAlignment="Center"/>
-
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Body:"
-                               VerticalAlignment="Top" Margin="0,0,0,5"/>
-                    <TextBox Grid.Row="3" Grid.Column="0" Grid.ColumnSpan="2"
-                             Text="{Binding EditBody, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                             IsReadOnly="{Binding IsEditorReadOnly}"
-                             AcceptsReturn="True"
-                             AcceptsTab="True"
-                             FontFamily="Consolas"
-                             FontSize="12"
-                             VerticalScrollBarVisibility="Auto"
-                             HorizontalScrollBarVisibility="Auto"
-                             TextWrapping="NoWrap"
-                             MinHeight="100"
-                             Margin="0,0,0,5"/>
-
-                    <StackPanel Grid.Row="4" Grid.Column="0" Grid.ColumnSpan="2"
-                                Orientation="Horizontal" Margin="0,5,0,0"
-                                Visibility="{Binding IsEditMode, Converter={StaticResource BoolToVisibility}}">
-                        <Button Content="Save Snippet" Command="{Binding SaveCommand}"
-                                Width="100" Height="24" Margin="0,0,5,0" FontWeight="Bold"/>
-                        <Button Content="Cancel" Command="{Binding CancelCommand}"
-                                Width="70" Height="24"/>
-                    </StackPanel>
-                </Grid>
-            </GroupBox>
+            <DockPanel Name="Library">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+                    <TextBlock Text="Find" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <Button DockPanel.Dock="Right" Content="Clear" Margin="5,0,0,0" Click="ClearFilter"/>
+                    <TextBox Name="Filter" TextChanged="Search" VerticalContentAlignment="Center" ToolTip="Search prefix, description or SQL" AutomationProperties.Name="Search snippets"/>
+                </DockPanel>
+                <TextBlock DockPanel.Dock="Bottom" Name="Count" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <DataGrid Name="Snippets" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False"
+                          SelectionChanged="SelectSnippet" SelectionMode="Single" SelectionUnit="FullRow" HeadersVisibility="Column"
+                          MouseDoubleClick="DoubleClick" AutomationProperties.Name="Snippets">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Prefix" Binding="{Binding Prefix}" Width="1*" MinWidth="70" FontFamily="Consolas"/>
+                        <DataGridTextColumn Header="Description" Binding="{Binding Description}" Width="2*" MinWidth="64"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" ResizeDirection="Columns"/>
+            <DockPanel Grid.Column="2" Margin="4,0,0,0">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+                    <TextBlock Text="Prefix" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox Name="Prefix" Width="94" VerticalContentAlignment="Center" TextChanged="DraftChanged" AutomationProperties.Name="Snippet prefix"/>
+                    <TextBlock Text="Description" VerticalAlignment="Center" Margin="8,0,5,0"/>
+                    <TextBox Name="Description" VerticalContentAlignment="Center" TextChanged="DraftChanged" AutomationProperties.Name="Snippet description"/>
+                </DockPanel>
+                <WrapPanel DockPanel.Dock="Top" Name="Insertions" Margin="0,0,0,5" Visibility="Collapsed">
+                    <TextBlock Text="Insert" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <Button Content="$DATE$" Click="Insert" Margin="0,0,4,0"/>
+                    <Button Content="$TIME$" Click="Insert" Margin="0,0,4,0"/>
+                    <Button Content="$USER$" Click="Insert" Margin="0,0,4,0"/>
+                    <Button Name="InsertMarker" Content="Cursor" Click="Insert"/>
+                </WrapPanel>
+                <WrapPanel DockPanel.Dock="Bottom" Name="SaveBar" Margin="0,6,0,0" Visibility="Collapsed">
+                    <Button Name="Save" Content="Save Snippet" ToolTip="Ctrl+S" Click="SaveSnippet" Margin="0,0,5,0" Style="{DynamicResource AxialPrimaryButtonStyle}"/>
+                    <Button Content="Cancel" Click="Cancel"/>
+                </WrapPanel>
+                <avalonedit:TextEditor Name="Body" Style="{StaticResource AxialSqlEditorStyle}" TextChanged="DraftChanged" AutomationProperties.Name="Snippet SQL"/>
+            </DockPanel>
         </Grid>
+        <TextBlock Name="Status" Grid.Row="3" Margin="0,5,0,0" TextWrapping="Wrap"/>
     </Grid>
 </UserControl>

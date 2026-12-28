@@ -29,6 +29,14 @@ namespace AxialSqlTools.JobQuickView
                 connection.Authentication == other.connection.Authentication &&
                 string.Equals(connection.UserName, other.connection.UserName, StringComparison.Ordinal);
 
+        internal static JobQuickViewSelection FromSearch(SqlConnectionInfo captured, string expectedServer, string jobName)
+        {
+            if (captured == null || string.IsNullOrEmpty(jobName) ||
+                !string.Equals(captured.ServerName, expectedServer, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("The job connection is unavailable. Select the server and run Quick Search again.");
+            return new JobQuickViewSelection(captured, jobName);
+        }
+
         public static bool IsJob(INodeInformation node)
         {
             if (node == null || !(node.Connection is SqlConnectionInfo)) return false;

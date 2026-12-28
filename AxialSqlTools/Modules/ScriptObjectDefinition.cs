@@ -26,9 +26,26 @@ namespace AxialSqlTools
             if (selectedObject == null)
                 return string.Empty;
 
-            ServerConnection SmoConnection = new ServerConnection();
-            SmoConnection.ConnectionString = connectionInfo.FullConnectionString;
-            Server server = new Server(SmoConnection);
+            return ScriptResolvedObject(connectionInfo.FullConnectionString, selectedObject);
+        }
+
+        // A Quick Search result already carries the catalog, schema, object and type.
+        // Never resolve its name against whichever editor happens to be active.
+        internal static string ScriptResolvedObject(string connectionString, ScriptObjectSelectionItem selectedObject)
+        {
+            var connection = new ServerConnection { ConnectionString = connectionString };
+            try
+            {
+                return ScriptResolvedObject(new Server(connection), selectedObject);
+            }
+            finally
+            {
+                connection.Disconnect();
+            }
+        }
+
+        private static string ScriptResolvedObject(Server server, ScriptObjectSelectionItem selectedObject)
+        {
 
             Scripter scripter = new Scripter(server) { Options = new ScriptingOptions() };
 
@@ -53,6 +70,8 @@ namespace AxialSqlTools
             // scripter.Options.ScriptBatchTerminator = true; -> this doesn't work for some reason..
 
             Database db = server.Databases[selectedObject.DatabaseName];
+            if (db == null)
+                throw new InvalidOperationException($"Cannot access database '{selectedObject.DatabaseName}'.");
             SqlSmoObject dbObject = null;
 
             if (db.Tables.Contains(selectedObject.ObjectName, selectedObject.SchemaName))
@@ -142,7 +161,7 @@ namespace AxialSqlTools
             }
             else
             {
-                throw new Exception($"The specified object was not found: '{selectedObjectName}'.");
+                throw new Exception($"The specified object was not found: '{selectedObject.DisplayName}'.");
             }
 
             return fullScriptResult;
