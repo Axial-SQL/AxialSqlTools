@@ -219,17 +219,11 @@ namespace AxialSqlTools
 
         public static Color? FindMatchingConnectionColor(string serverName, string databaseName)
         {
-            return FindMatchingConnectionColor(serverName, databaseName, SettingsManager.GetConnectionColorRules(), out _);
-        }
+            var rules = SettingsManager.GetConnectionColorRules();
 
-        internal static Color? FindMatchingConnectionColor(string serverName, string databaseName,
-            IEnumerable<SettingsManager.ConnectionColorRule> rules, out int position)
-        {
-            position = 0;
             foreach (var rule in rules)
             {
-                position++;
-                if (rule == null || !rule.IsEnabled)
+                if (!rule.IsEnabled)
                     continue;
 
                 bool hasServerPattern = !string.IsNullOrEmpty(rule.ServerNamePattern);

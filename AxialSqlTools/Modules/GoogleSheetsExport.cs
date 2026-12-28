@@ -134,12 +134,8 @@ namespace AxialSqlTools
                 string newRefreshToken = token.Value<string>("refresh_token");
                 if (!string.IsNullOrWhiteSpace(newRefreshToken) && !string.Equals(newRefreshToken, settings.refreshToken, StringComparison.Ordinal))
                 {
-                    var latest = SettingsManager.GetGoogleSheetsSettings();
-                    if (latest.clientId != settings.clientId || latest.clientSecret != settings.clientSecret ||
-                        latest.refreshToken != settings.refreshToken)
-                        throw new InvalidOperationException("The saved Google account changed during export. Retry with the current settings.");
-                    latest.refreshToken = newRefreshToken;
-                    if (!SettingsManager.SaveGoogleSheetsSettings(latest))
+                    settings.refreshToken = newRefreshToken;
+                    if (!SettingsManager.SaveGoogleSheetsSettings(settings))
                         throw new InvalidOperationException("Google returned a new refresh token, but it could not be saved. "
                             + SettingsManager.LastSaveError);
                 }
@@ -155,31 +151,12 @@ namespace AxialSqlTools
                 throw new ArgumentException("No data tables provided for export", nameof(dataTables));
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
             bool includeSource = settings.includeSourceQuery ^ isShiftPressed;
             string sourceQuery = includeSource ? GetSourceQueryText() : string.Empty;
             string spreadsheetTitle = ExpandDateWildcards(settings.GetSpreadsheetTitle());
 
-            // This is the last point that can touch the editor. Conversion and JSON
-            // serialization must never run on the SSMS dispatcher, even on a fast response.
-            return await Task.Run(async () =>
-            {
-                string accessToken = await GetAccessTokenAsync(settings, cancellationToken).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
-                using (var httpClient = new HttpClient())
-                {
-                    httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
-                    return await UploadAsync(httpClient, dataTables, settings.exportBoolsAsNumbers, spreadsheetTitle,
-                        includeSource ? sourceQuery ?? string.Empty : null, cancellationToken).ConfigureAwait(false);
-                }
-            }, cancellationToken).ConfigureAwait(false);
-        }
+            string accessToken = await GetAccessTokenAsync(settings, cancellationToken);
 
-        internal static async Task<GoogleSheetsExportResult> UploadAsync(HttpClient httpClient, List<DataTable> dataTables,
-            bool exportBoolsAsNumbers, string spreadsheetTitle, string sourceQuery, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            bool includeSource = sourceQuery != null;
             var sheetNames = BuildSheetNames(dataTables.Count, includeSource);
             var createPayload = new
             {
@@ -187,77 +164,82 @@ namespace AxialSqlTools
                 sheets = sheetNames.Select(name => new { properties = new { title = name } }).ToList()
             };
 
-            var createContent = new StringContent(JsonConvert.SerializeObject(createPayload), Encoding.UTF8, "application/json");
-            var createResponse = await httpClient.PostAsync(
-                "https://sheets.googleapis.com/v4/spreadsheets",
-                createContent,
-                cancellationToken);
-
-            if (!createResponse.IsSuccessStatusCode)
+            using (var httpClient = new HttpClient())
             {
-                var errorBody = await createResponse.Content.ReadAsStringAsync();
-                throw new InvalidOperationException(
-                    $"Sheets create failed: {(int)createResponse.StatusCode} {createResponse.ReasonPhrase}\n{errorBody}");
-            }
+                httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
-            string createJson = await createResponse.Content.ReadAsStringAsync();
-            JObject spreadsheet = JObject.Parse(createJson);
-            string spreadsheetId = spreadsheet.Value<string>("spreadsheetId");
-            string spreadsheetUrl = spreadsheet.Value<string>("spreadsheetUrl");
+                var createContent = new StringContent(JsonConvert.SerializeObject(createPayload), Encoding.UTF8, "application/json");
+                var createResponse = await httpClient.PostAsync(
+                    "https://sheets.googleapis.com/v4/spreadsheets",
+                    createContent,
+                    cancellationToken);
 
-            Dictionary<string, int> sheetNameToId = spreadsheet["sheets"]?
-                .OfType<JObject>()
-                .Select(s => s["properties"] as JObject)
-                .Where(p => p != null)
-                .ToDictionary(
-                    p => p.Value<string>("title"),
-                    p => p.Value<int>("sheetId"),
-                    StringComparer.OrdinalIgnoreCase)
-                ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-            List<object> batchRequests = new List<object>();
-
-            for (int i = 0; i < dataTables.Count; i++)
-            {
-                var values = BuildValues(dataTables[i], exportBoolsAsNumbers, cancellationToken);
-                await AppendValuesAsync(httpClient, spreadsheetId, sheetNames[i], values, cancellationToken);
-
-                if (sheetNameToId.TryGetValue(sheetNames[i], out int sheetId))
+                if (!createResponse.IsSuccessStatusCode)
                 {
-                    int columnCount = dataTables[i].Columns.Count;
-                    batchRequests.Add(CreateFilterRequest(sheetId, columnCount));
-                    batchRequests.Add(CreateAutoResizeRequest(sheetId, columnCount));
+                    var errorBody = await createResponse.Content.ReadAsStringAsync();
+                    throw new InvalidOperationException(
+                        $"Sheets create failed: {(int)createResponse.StatusCode} {createResponse.ReasonPhrase}\n{errorBody}");
                 }
-            }
 
-            if (includeSource)
-            {
-                var sourceValues = BuildSourceQueryValues(sourceQuery, cancellationToken);
-                string sourceSheetName = sheetNames.Last();
-                await AppendValuesAsync(httpClient, spreadsheetId, sourceSheetName, sourceValues, cancellationToken);
+                string createJson = await createResponse.Content.ReadAsStringAsync();
+                JObject spreadsheet = JObject.Parse(createJson);
+                string spreadsheetId = spreadsheet.Value<string>("spreadsheetId");
+                string spreadsheetUrl = spreadsheet.Value<string>("spreadsheetUrl");
 
-                if (sheetNameToId.TryGetValue(sourceSheetName, out int sourceSheetId))
+                Dictionary<string, int> sheetNameToId = spreadsheet["sheets"]?
+                    .OfType<JObject>()
+                    .Select(s => s["properties"] as JObject)
+                    .Where(p => p != null)
+                    .ToDictionary(
+                        p => p.Value<string>("title"),
+                        p => p.Value<int>("sheetId"),
+                        StringComparer.OrdinalIgnoreCase)
+                    ?? new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+                List<object> batchRequests = new List<object>();
+
+                for (int i = 0; i < dataTables.Count; i++)
                 {
-                    const int sourceColumnCount = 1;
-                    batchRequests.Add(CreateFilterRequest(sourceSheetId, sourceColumnCount));
-                    batchRequests.Add(CreateAutoResizeRequest(sourceSheetId, sourceColumnCount));
+                    IList<IList<object>> values = BuildValues(dataTables[i], settings.exportBoolsAsNumbers);
+                    await AppendValuesAsync(httpClient, spreadsheetId, sheetNames[i], values, cancellationToken);
+
+                    if (sheetNameToId.TryGetValue(sheetNames[i], out int sheetId))
+                    {
+                        int columnCount = dataTables[i].Columns.Count;
+                        batchRequests.Add(CreateFilterRequest(sheetId, columnCount));
+                        batchRequests.Add(CreateAutoResizeRequest(sheetId, columnCount));
+                    }
                 }
-            }
 
-            if (batchRequests.Count > 0)
-            {
-                await BatchUpdateAsync(httpClient, spreadsheetId, batchRequests, cancellationToken);
-            }
+                if (includeSource)
+                {
+                    IList<IList<object>> sourceValues = BuildSourceQueryValues(sourceQuery);
+                    string sourceSheetName = sheetNames.Last();
+                    await AppendValuesAsync(httpClient, spreadsheetId, sourceSheetName, sourceValues, cancellationToken);
 
-            return new GoogleSheetsExportResult
-            {
-                SpreadsheetId = spreadsheetId,
-                SpreadsheetUrl = spreadsheetUrl,
-                SpreadsheetTitle = spreadsheetTitle
-            };
+                    if (sheetNameToId.TryGetValue(sourceSheetName, out int sourceSheetId))
+                    {
+                        const int sourceColumnCount = 1;
+                        batchRequests.Add(CreateFilterRequest(sourceSheetId, sourceColumnCount));
+                        batchRequests.Add(CreateAutoResizeRequest(sourceSheetId, sourceColumnCount));
+                    }
+                }
+
+                if (batchRequests.Count > 0)
+                {
+                    await BatchUpdateAsync(httpClient, spreadsheetId, batchRequests, cancellationToken);
+                }
+
+                return new GoogleSheetsExportResult
+                {
+                    SpreadsheetId = spreadsheetId,
+                    SpreadsheetUrl = spreadsheetUrl,
+                    SpreadsheetTitle = spreadsheetTitle
+                };
+            }
         }
 
-        private static async Task AppendValuesAsync(HttpClient httpClient, string spreadsheetId, string sheetName, IEnumerable<object[]> values, CancellationToken cancellationToken)
+        private static async Task AppendValuesAsync(HttpClient httpClient, string spreadsheetId, string sheetName, IList<IList<object>> values, CancellationToken cancellationToken)
         {
             var payload = new
             {
@@ -271,12 +253,10 @@ namespace AxialSqlTools
             string requestUri =
                 $"https://sheets.googleapis.com/v4/spreadsheets/" +
                 $"{Uri.EscapeDataString(spreadsheetId)}/values/" +
-                $"{Uri.EscapeDataString(range)}:append?valueInputOption=RAW";
+                $"{Uri.EscapeDataString(range)}:append?valueInputOption=USER_ENTERED";
 
-            cancellationToken.ThrowIfCancellationRequested();
             var content = new StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json");
-            cancellationToken.ThrowIfCancellationRequested();
-            var response = await httpClient.PostAsync(requestUri, content, cancellationToken).ConfigureAwait(false);
+            var response = await httpClient.PostAsync(requestUri, content, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 var responseBody = await response.Content.ReadAsStringAsync();
@@ -284,43 +264,58 @@ namespace AxialSqlTools
             }
         }
 
-        // Json.NET enumerates as it writes. Do not retain another full table of boxed
-        // values. RAW preserves leading zeroes, formula-like strings and source SQL.
-        internal static IEnumerable<object[]> BuildValues(DataTable table, bool numericBools, CancellationToken token)
+        private static IList<IList<object>> BuildValues(DataTable dataTable, bool exportBoolsAsNumbers)
         {
-            token.ThrowIfCancellationRequested();
-            yield return table.Columns.Cast<DataColumn>()
-                .Select(column => (object)(column.ExtendedProperties["columnName"]?.ToString() ?? column.ColumnName))
-                .ToArray();
+            var values = new List<IList<object>>();
 
-            foreach (DataRow row in table.Rows)
+            var header = dataTable.Columns
+                .Cast<DataColumn>()
+                .Select(col => col.ExtendedProperties.ContainsKey("columnName") ? col.ExtendedProperties["columnName"]?.ToString() : col.ColumnName)
+                .Cast<object>()
+                .ToList();
+
+            values.Add(header);
+
+            foreach (DataRow row in dataTable.Rows)
             {
-                token.ThrowIfCancellationRequested();
-                var cells = new object[table.Columns.Count];
-                foreach (DataColumn column in table.Columns)
+                List<object> rowValues = new List<object>();
+                foreach (DataColumn column in dataTable.Columns)
                 {
                     object value = row[column];
-                    if (value is DBNull) value = string.Empty;
-                    else if (numericBools && value is bool flag) value = flag ? 1 : 0;
-                    cells[column.Ordinal] = value;
+                    if (value is DBNull)
+                    {
+                        rowValues.Add(string.Empty);
+                    }
+                    else if (column.DataType == typeof(bool) && exportBoolsAsNumbers)
+                    {
+                        rowValues.Add((bool)value ? 1 : 0);
+                    }
+                    else
+                    {
+                        rowValues.Add(value);
+                    }
                 }
-                yield return cells;
+
+                values.Add(rowValues);
             }
+
+            return values;
         }
 
-        private static IEnumerable<object[]> BuildSourceQueryValues(string sourceQuery, CancellationToken token)
+        private static IList<IList<object>> BuildSourceQueryValues(string sourceQuery)
         {
-            token.ThrowIfCancellationRequested();
-            yield return new object[] { "Query Text" };
-            using (var reader = new System.IO.StringReader(sourceQuery))
+            var values = new List<IList<object>>
             {
-                string line;
-                while ((line = reader.ReadLine()) != null)
-                {
-                    token.ThrowIfCancellationRequested();
-                    yield return new object[] { line };
-                }
+                new List<object> { "Query Text" }
+            };
+
+            string[] lines = sourceQuery?.Replace("\r\n", "\n").Split(new[] { '\n' }, StringSplitOptions.None) ?? Array.Empty<string>();
+            foreach (string line in lines)
+            {
+                values.Add(new List<object> { line });
             }
+
+            return values;
         }
 
         private static List<string> BuildSheetNames(int dataTableCount, bool includeSource)
@@ -357,6 +352,7 @@ namespace AxialSqlTools
                         {
                             sheetId = sheetId,
                             startRowIndex = 0,
+                            endRowIndex = 1,
                             startColumnIndex = 0,
                             endColumnIndex = columnCount
                         }
@@ -391,10 +387,8 @@ namespace AxialSqlTools
 
             string requestUri = $"https://sheets.googleapis.com/v4/spreadsheets/{Uri.EscapeDataString(spreadsheetId)}:batchUpdate";
 
-            cancellationToken.ThrowIfCancellationRequested();
             var content = new StringContent(JsonConvert.SerializeObject(payload), Encoding.UTF8, "application/json");
-            cancellationToken.ThrowIfCancellationRequested();
-            var response = await httpClient.PostAsync(requestUri, content, cancellationToken).ConfigureAwait(false);
+            var response = await httpClient.PostAsync(requestUri, content, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 var responseBody = await response.Content.ReadAsStringAsync();

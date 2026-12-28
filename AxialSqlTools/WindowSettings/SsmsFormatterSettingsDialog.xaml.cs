@@ -21,7 +21,7 @@ namespace AxialSqlTools
             InitializeComponent();
             theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
             ScopeInfo.Text = SsmsFormatterSettingsSnapshot.Scope;
-            ModeInfo.Text = "Ignore SSMS formatter settings: "
+            ModeInfo.Text = "Disregard built-in SSMS Formatter settings (Code Format tab): "
                 + (disregardSsmsSettings ? "On. These values are ignored by Axial formatting."
                     : "Off. These values are used before applying Axial options.");
             // Keep the dialog usable on small/high-DPI desktops; all values remain available by scrolling/copying.
@@ -60,8 +60,11 @@ namespace AxialSqlTools
                 token.ThrowIfCancellationRequested();
                 snapshot = result;
                 VersionInfo.Text = result.Versions;
+                int split = (result.Settings.Count + 1) / 2;
+                LeftSettings.ItemsSource = result.Settings.Take(split).ToArray();
+                RightSettings.ItemsSource = result.Settings.Skip(split).ToArray();
                 CopyButton.IsEnabled = true;
-                ShowValues();
+                Status.Text = result.Settings.Count + " entries. Take a screenshot or copy all values.";
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex)
@@ -78,20 +81,6 @@ namespace AxialSqlTools
                 loading = false;
                 if (!disposed) RefreshButton.IsEnabled = true;
             }
-        }
-
-        private void FilterChanged(object sender, System.Windows.Controls.TextChangedEventArgs e) => ShowValues();
-
-        private void ShowValues()
-        {
-            if (disposed || snapshot == null) return;
-            string filter = SettingsFilter.Text.Trim();
-            var matches = snapshot.Settings.Where(item =>
-                (item.Name + " " + item.Value).IndexOf(filter, StringComparison.OrdinalIgnoreCase) >= 0).ToArray();
-            int split = (matches.Length + 1) / 2;
-            LeftSettings.ItemsSource = matches.Take(split).ToArray();
-            RightSettings.ItemsSource = matches.Skip(split).ToArray();
-            Status.Text = $"{matches.Length} of {snapshot.Settings.Count} settings. Copy all includes hidden entries.";
         }
 
         private void Copy_Click(object sender, RoutedEventArgs e)

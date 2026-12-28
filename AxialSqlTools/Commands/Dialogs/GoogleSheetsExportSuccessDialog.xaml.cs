@@ -1,84 +1,55 @@
 using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
 using System.Diagnostics;
-using System.Linq;
-using System.Threading;
 using System.Windows;
+using System.Windows.Navigation;
 
 namespace AxialSqlTools
 {
     public partial class GoogleSheetsExportSuccessDialog : Microsoft.VisualStudio.PlatformUI.DialogWindow
     {
-        private readonly ToolWindowThemeController theme;
-        private CancellationTokenSource uploading;
+        private readonly ToolWindowThemeController themeController;
+        private readonly string spreadsheetUrl;
 
-        internal GoogleSheetsExportSuccessDialog(List<DataTable> tables, SettingsManager.GoogleSheetsSettings settings, bool invertSource)
+        public GoogleSheetsExportSuccessDialog(string spreadsheetUrl, string spreadsheetTitle)
         {
             InitializeComponent();
-            theme = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
-            Destination.Visibility = Visibility.Collapsed;
-            Summary.Text = "Exporting to Google Sheets...";
-            Status.Text = $"{tables.Count:N0} result sets  |  {tables.Sum(t => (long)t.Rows.Count):N0} rows";
-            // Start immediately while the active query still belongs to the originating editor.
-            Upload(tables, settings, invertSource);
-        }
+            themeController = new ToolWindowThemeController(this, () => ToolWindowThemeResources.ApplySharedTheme(this));
 
-        private async void Upload(List<DataTable> tables, SettingsManager.GoogleSheetsSettings settings, bool invertSource)
-        {
-            using (var request = new CancellationTokenSource())
+            this.spreadsheetUrl = spreadsheetUrl ?? string.Empty;
+            SpreadsheetLinkText.Text = string.IsNullOrWhiteSpace(spreadsheetTitle) ? spreadsheetUrl : spreadsheetTitle;
+
+            Uri uri;
+            if (Uri.TryCreate(spreadsheetUrl, UriKind.Absolute, out uri))
             {
-                uploading = request;
-                try
-                {
-                    var sheet = await GoogleSheetsExport.ExportToNewSpreadsheetAsync(tables, settings, invertSource, request.Token);
-                    Summary.Text = "Export complete";
-                    Status.Text = sheet.SpreadsheetTitle;
-                    if (Uri.TryCreate(sheet.SpreadsheetUrl, UriKind.Absolute, out var link) && link.Scheme == Uri.UriSchemeHttps)
-                    {
-                        Destination.Text = link.AbsoluteUri;
-                        OpenResult.Visibility = CopyResult.Visibility = Destination.Visibility = Visibility.Visible;
-                    }
-                }
-                catch (OperationCanceledException) when (request.IsCancellationRequested)
-                {
-                    Summary.Text = "Upload canceled";
-                    Status.Text = "Google Sheets may contain a partially uploaded spreadsheet.";
-                }
-                catch (Exception ex) { Summary.Text = "Export failed"; Status.Text = ex.Message; }
-                finally
-                {
-                    uploading = null;
-                    Progress.Visibility = Visibility.Collapsed;
-                    CloseButton.Content = "Close";
-                    CloseButton.IsEnabled = true;
-                }
+                SpreadsheetLink.NavigateUri = uri;
             }
         }
 
-        private void OpenClick(object sender, RoutedEventArgs e)
+        private void SpreadsheetLink_RequestNavigate(object sender, RequestNavigateEventArgs e)
         {
-            try { Process.Start(new ProcessStartInfo(Destination.Text) { UseShellExecute = true }); }
-            catch (Exception ex) { Status.Text = ex.Message; }
+            if (!string.IsNullOrWhiteSpace(spreadsheetUrl))
+            {
+                try
+                {
+                    ProcessStartInfo psi = new ProcessStartInfo
+                    {
+                        FileName = spreadsheetUrl,
+                        UseShellExecute = true
+                    };
+                    Process.Start(psi);
+                }
+                catch
+                {
+                    // Swallow exceptions from launching the browser to keep the dialog responsive.
+                }
+            }
+
+            e.Handled = true;
         }
 
-        private void CopyClick(object sender, RoutedEventArgs e)
+        private void OkButton_Click(object sender, RoutedEventArgs e)
         {
-            try { Clipboard.SetText(Destination.Text); Status.Text = "Link copied."; }
-            catch (Exception ex) { Status.Text = ex.Message; }
-        }
-
-        private void CloseClick(object sender, RoutedEventArgs e) => Close();
-
-        protected override void OnClosing(CancelEventArgs e)
-        {
-            base.OnClosing(e);
-            if (uploading == null) return;
-            e.Cancel = true;
-            CloseButton.IsEnabled = false;
-            Summary.Text = "Canceling...";
-            uploading.Cancel();
+            Close();
         }
     }
 }

@@ -71,7 +71,7 @@ namespace AxialSqlTools
             return service;
         }
 
-        internal static object GetActiveBuffer()
+        private static object GetActiveBuffer()
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             var manager = Package.GetGlobalService(typeof(SVsTextManager)) as IVsTextManager;

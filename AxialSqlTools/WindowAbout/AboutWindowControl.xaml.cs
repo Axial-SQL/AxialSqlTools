@@ -15,7 +15,7 @@
     public partial class AboutWindowControl : UserControl
     {
 
-        private readonly string _logFolder;
+        private string _logFolder;
         private readonly ToolWindowThemeController _themeController;
         /// <summary>
         /// Initializes a new instance of the <see cref="AboutWindowControl"/> class.
@@ -29,17 +29,7 @@
             Version currentVersion = Assembly.GetExecutingAssembly().GetName().Version;
             string currentVersionString = currentVersion.ToString();
 
-            string hostVersion = "unknown";
-            try
-            {
-                using (var process = Process.GetCurrentProcess())
-                    hostVersion = process.MainModule.FileVersionInfo.ProductVersion;
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
-            {
-                // Some hosts restrict process module information.
-            }
-            TextBlock_CurrentVersion.Text = $"Extension {currentVersionString}   |   SSMS {hostVersion}   |   {IntPtr.Size * 8}-bit";
+            TextBlock_CurrentVersion.Text = $"SSMS extension version {currentVersionString}";
 
             _logFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -47,7 +37,7 @@
                         "AxialSQLToolsLog"
                 );
 
-
+            HyperlinkText_LogFolder.Text = _logFolder;
         }
 
         private void ApplyThemeBrushResources()
@@ -55,34 +45,22 @@
             ToolWindowThemeResources.ApplySharedTheme(this);
         }
 
-        private void CopyDiagnostics(object sender, RoutedEventArgs e)
-        {
-            RunAction(() => Clipboard.SetText("Axial SQL Tools   |   " + TextBlock_CurrentVersion.Text), "Versions copied.");
-        }
-
         private void Hyperlink_RequestNavigate(object sender, RequestNavigateEventArgs e)
         {
+            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
             e.Handled = true;
-            RunAction(() => Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }));
         }
 
         private void HyperlinkLogFolder_Click(object sender, RoutedEventArgs e)
         {
-            RunAction(() =>
+
+            if (!Directory.Exists(_logFolder))
             {
                 Directory.CreateDirectory(_logFolder);
-                Process.Start(new ProcessStartInfo(_logFolder) { UseShellExecute = true });
-            });
-        }
-
-        private void RunAction(Action action, string message = "")
-        {
-            try
-            {
-                action();
-                StatusText.Text = message;
             }
-            catch (Exception ex) { StatusText.Text = ex.Message; }
+
+            // Open the folder in Windows Explorer
+            Process.Start("explorer.exe", _logFolder);
         }
     }
 }

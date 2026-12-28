@@ -1,9 +1,11 @@
-using Microsoft.SqlServer.Management.UI.VSIntegration;
+﻿using Microsoft.SqlServer.Management.UI.VSIntegration;
+using Microsoft.SqlServer.Management.UI.VSIntegration.Editors;
 using Microsoft.VisualStudio.Shell;
 using System;
 using System.Collections.Generic;
 using System.Data;
 using Microsoft.Data.SqlClient;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,6 +14,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Navigation;
+using static AxialSqlTools.ScriptFactoryAccess;
 
 namespace AxialSqlTools
 {
@@ -23,12 +26,9 @@ namespace AxialSqlTools
         private string selectedServer;
         private CancellationTokenSource searchCancellationTokenSource;
         private CancellationTokenSource navigationCancellationTokenSource;
-        private QuickSearchNavigationTarget resultTarget;
-        private Microsoft.SqlServer.Management.Common.SqlConnectionInfo selectedJobConnection, resultJobConnection;
+        private string resultConnectionString;
 
-        private readonly TextMarkerService textMarkerService;
-        private SearchExpression resultExpression;
-        private readonly List<string> failures = new List<string>();
+        private TextMarkerService textMarkerService;
 
         public QuickSearchWindowControl()
         {
@@ -39,15 +39,19 @@ namespace AxialSqlTools
                 searchCancellationTokenSource?.Cancel();
                 navigationCancellationTokenSource?.Cancel();
             };
+            CheckBox_WholeWord.IsChecked = true;
 
-            textMarkerService = new TextMarkerService(SqlEditor);
+            if (textMarkerService == null)
+            {
+                textMarkerService = new TextMarkerService(SqlEditor);
+            }
             themeController = new ToolWindowThemeController(this, ApplyThemeBrushResources);
         }
 
         private void ApplyThemeBrushResources()
         {
             ToolWindowThemeResources.ApplySharedTheme(this);
-            SqlEditorSupport.ApplyTheme(SqlEditor, this, true);
+            SqlEditorSupport.ApplyTheme(SqlEditor, this);
             var selection = (System.Windows.Media.Brush)FindResource("AxialThemeGridSelectionBrush");
             var selectionText = (System.Windows.Media.Brush)FindResource("AxialThemeGridSelectionTextBrush");
             textMarkerService?.SetColors(VsThemeBrushResolver.GetBrushColor(selection, SystemColors.HighlightColor),
@@ -62,13 +66,7 @@ namespace AxialSqlTools
         private void Button_SelectConnection_Click(object sender, RoutedEventArgs e)
         {
             if (searchCancellationTokenSource != null || navigationCancellationTokenSource != null) return;
-            ScriptFactoryAccess.ConnectionInfo ci;
-            try { ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer(inMaster: false, captureForJobs: true); }
-            catch (Exception ex)
-            {
-                TextBlock_NavigationStatus.Text = "Cannot use the selected connection. " + ex.Message;
-                return;
-            }
+            var ci = ScriptFactoryAccess.GetCurrentConnectionInfoFromObjectExplorer();
             if (ci == null)
             {
                 MessageBox.Show("Please select a server or database node in Object Explorer first.", "Quick Search");
@@ -77,21 +75,14 @@ namespace AxialSqlTools
 
             DataGrid_SearchResults.ItemsSource = null;
             SqlEditor.Text = string.Empty;
-            resultTarget = null;
+            resultConnectionString = null;
             TextBlock_ResultCount.Text = string.Empty;
             TextBlock_NavigationStatus.Text = string.Empty;
             selectedConnectionString = ci.FullConnectionString;
-            selectedJobConnection = ci.ExplorerSnapshot;
-            resultJobConnection = null;
             selectedDatabase = ci.Database;
             selectedServer = ci.ServerName;
-            Target.Text = $"[{selectedServer}] / [{selectedDatabase}]";
-            FailureDetails.Visibility = Visibility.Collapsed;
-            CheckBox_AllDatabases.IsChecked = string.Equals(selectedDatabase, "master", StringComparison.OrdinalIgnoreCase);
-            CheckBox_AgentJobSteps.IsChecked = CheckBox_AllDatabases.IsChecked == true
-                || string.Equals(selectedDatabase, "msdb", StringComparison.OrdinalIgnoreCase);
+            Label_ConnectionDescription.Content = $"Server: [{selectedServer}] / Database: [{selectedDatabase}]";
             SearchInputsGrid.IsEnabled = true;
-            TextBox_SearchText.Focus();
         }
 
         private async void Button_Search_Click(object sender, RoutedEventArgs e)
@@ -132,21 +123,18 @@ namespace AxialSqlTools
             try
             {
                 Button_Search.Content = "Cancel";
-                failures.Clear();
-                FailureDetails.Visibility = Visibility.Collapsed;
-                Scope.IsEnabled = TextBox_SearchText.IsEnabled = MatchMode.IsEnabled = false;
                 Button_SelectConnection.IsEnabled = false;
-                resultTarget = null;
+                resultConnectionString = null;
                 TextBlock_NavigationStatus.Text = string.Empty;
                 string searchConnectionString = selectedConnectionString;
-                var searchJobConnection = selectedJobConnection;
                 string searchDatabase = selectedDatabase;
                 DataGrid_SearchResults.ItemsSource = null;
                 SqlEditor.Text = string.Empty;
                 TextBlock_ResultCount.Text = "Searching...";
 
                 bool allDatabases = CheckBox_AllDatabases.IsChecked == true;
-                var expression = new SearchExpression(searchText, MatchMode.SelectedIndex == 1, MatchMode.SelectedIndex == 2);
+                bool wholeWord = CheckBox_WholeWord.IsChecked == true;
+                bool useWildcards = CheckBox_UseWildcards.IsChecked == true;
                 bool includeProcs = CheckBox_StoredProcedures.IsChecked == true;
                 bool includeViews = CheckBox_Views.IsChecked == true;
                 bool includeFunctions = CheckBox_Functions.IsChecked == true;
@@ -156,28 +144,14 @@ namespace AxialSqlTools
                 CancellationToken cancellationToken = searchCancellationTokenSource.Token;
                 var progress = new Progress<string>(databaseName =>
                 {
-                    if (searchCancellationTokenSource?.Token == cancellationToken)
-                        TextBlock_ResultCount.Text = "Searching " + databaseName + "...";
+                    TextBlock_ResultCount.Text = $"Searching [{databaseName}]...";
                 });
 
-                var results = await Task.Run(() => ExecuteSearchAsync(searchConnectionString, searchDatabase,
-                    expression, allDatabases, includeProcs, includeViews, includeFunctions, includeTables,
-                    includeAgentJobSteps, progress, cancellationToken), cancellationToken);
+                DataTable results = await Task.Run(() => ExecuteSearchAsync(searchConnectionString, searchDatabase, searchText, allDatabases, wholeWord, useWildcards, includeProcs, includeViews, includeFunctions, includeTables, includeAgentJobSteps, progress, cancellationToken), cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
-                resultTarget = new QuickSearchNavigationTarget(searchConnectionString);
-                resultJobConnection = searchJobConnection;
-                resultExpression = expression;
-                DataGrid_SearchResults.ItemsSource = results.Table.DefaultView;
-                if (results.Table.Rows.Count > 0) DataGrid_SearchResults.SelectedIndex = 0;
-                TextBlock_ResultCount.Text = $"{results.Table.Rows.Count:N0} matches  ·  {results.Completed}/{results.Total} sources searched";
-                TextBlock_NavigationStatus.Text = results.Total == 0 ? "No accessible databases were found." :
-                    $"Results for '{searchText}' on [{selectedServer}]";
-                if (failures.Count > 0)
-                {
-                    FailureDetails.Content = $"{failures.Count} skipped - details";
-                    FailureDetails.Visibility = Visibility.Visible;
-                    TextBlock_NavigationStatus.Text = "Incomplete search. Review skipped sources before relying on these results.";
-                }
+                resultConnectionString = searchConnectionString;
+                DataGrid_SearchResults.ItemsSource = results.DefaultView;
+                TextBlock_ResultCount.Text = $"{results.Rows.Count} result(s)";
             }
             catch (OperationCanceledException)
             {
@@ -185,7 +159,7 @@ namespace AxialSqlTools
             }
             catch (Exception ex)
             {
-                if (searchCancellationTokenSource.IsCancellationRequested)
+                if (ex.Message.Contains("Operation cancelled by user."))
                 {
                     TextBlock_ResultCount.Text = "Search canceled";
                 }
@@ -199,9 +173,7 @@ namespace AxialSqlTools
             {
                 searchCancellationTokenSource?.Dispose();
                 searchCancellationTokenSource = null;
-                Scope.IsEnabled = TextBox_SearchText.IsEnabled = MatchMode.IsEnabled = true;
                 Button_Search.Content = "Search";
-                UpdateActions();
                 Button_SelectConnection.IsEnabled = true;
             }
         }
@@ -217,84 +189,113 @@ namespace AxialSqlTools
             await RunSearchAsync();
         }
 
-        private void ShowFailures(object sender, RoutedEventArgs e)
+        private async Task<DataTable> ExecuteSearchAsync(string connectionString, string databaseName, string searchText, bool allDatabases, bool wholeWord, bool useWildcards, bool includeProcs, bool includeViews, bool includeFunctions, bool includeTables, bool includeAgentJobSteps, IProgress<string> progress, CancellationToken cancellationToken)
         {
-            MessageBox.Show(string.Join(Environment.NewLine, failures), "Skipped sources", MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
+            List<string> databases = GetDatabasesToSearch(connectionString, databaseName, allDatabases);
+            DataTable allResults = BuildResultTable();
 
-        private sealed class SearchResults
-        {
-            public readonly DataTable Table = BuildResultTable();
-            public int Completed, Total;
-        }
-
-        private async Task<SearchResults> ExecuteSearchAsync(string connectionString, string databaseName,
-            SearchExpression expression, bool allDatabases, bool procs, bool views, bool functions, bool tables,
-            bool jobs, IProgress<string> progress, CancellationToken token)
-        {
-            var results = new SearchResults();
-            var databases = new List<string>();
-            if (procs || views || functions || tables)
+            foreach (string dbName in databases)
             {
-                if (allDatabases)
-                {
-                    var builder = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master" };
-                    using (var connection = new SqlConnection(builder.ConnectionString))
-                    using (var command = new SqlCommand(@"SELECT name FROM sys.databases
-                        WHERE name <> 'tempdb' AND state = 0 AND user_access = 0
-                        AND HAS_DBACCESS(name) = 1 ORDER BY name", connection))
-                    {
-                        await connection.OpenAsync(token);
-                        using (var reader = await command.ExecuteReaderAsync(token))
-                            while (await reader.ReadAsync(token)) databases.Add(reader.GetString(0));
-                    }
-                }
-                else databases.Add(databaseName);
-            }
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(dbName);
 
-            // Jobs are an independent server-wide scope. Lack of Agent permissions
-            // must not discard an otherwise successful search of msdb objects.
-            results.Total = databases.Count + (jobs ? 1 : 0);
-            for (int index = 0; index < results.Total; index++)
-            {
-                token.ThrowIfCancellationRequested();
-                bool jobsOnly = index == databases.Count;
-                string database = jobsOnly ? "msdb" : databases[index];
-                string description = jobsOnly ? "SQL Agent (msdb)" : $"[{database}]";
-                progress.Report($"{index + 1}/{results.Total}  {description}");
+                DataTable rows;
+
                 try
                 {
-                    var rows = await SearchDatabaseAsync(connectionString, database, expression.Pattern,
-                        procs, views, functions, tables, jobsOnly, token);
-                    foreach (DataRow row in rows.Rows)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        string source = row["SourceText"].ToString();
-                        if (!expression.TryPreview(source, jobsOnly ? row["ScriptObjectName"].ToString() : null,
-                            jobsOnly ? row["StepName"].ToString() : null, out var preview)) continue;
-                        string qualified = jobsOnly ? row["ObjectName"].ToString()
-                            : row["SchemaName"] + "." + row["ObjectName"];
-                        results.Table.Rows.Add(row["DatabaseName"], row["ObjectType"], row["SchemaName"],
-                            row["ObjectName"], row["MatchLocation"], preview, row["ScriptDatabaseName"],
-                            row["ScriptSchemaName"], row["ScriptObjectName"], source, row["NavigationTypeDesc"], qualified);
-                    }
-                    results.Completed++;
+                    rows = await SearchDatabaseAsync(
+                        connectionString,
+                        dbName,
+                        searchText,
+                        useWildcards,
+                        includeProcs,
+                        includeViews,
+                        includeFunctions,
+                        includeTables,
+                        includeAgentJobSteps,
+                        cancellationToken);
                 }
-                catch (SqlException ex)
+                catch (SqlException)
                 {
-                    token.ThrowIfCancellationRequested();
-                    failures.Add(description + ": " + ex.Message);
+                    continue;
                 }
-            }
-            return results;
+
+
+                foreach (DataRow row in rows.Rows)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    string sourceText = row["SourceText"]?.ToString() ?? string.Empty;
+
+                    string preview = BuildPreview(sourceText, searchText, useWildcards);
+                    allResults.Rows.Add(
+                        row["DatabaseName"],
+                        row["ObjectType"],
+                        row["SchemaName"],
+                        row["ObjectName"],
+                        row["MatchLocation"],
+                        preview,
+                        row["ScriptDatabaseName"],
+                        row["ScriptSchemaName"],
+                        row["ScriptObjectName"],
+                        sourceText,
+                        row["NavigationTypeDesc"]);
+                }
+            }           
+
+            return allResults;
         }
 
-        private async Task<DataTable> SearchDatabaseAsync(string connectionString, string databaseName, string pattern, bool includeProcs, bool includeViews, bool includeFunctions, bool includeTables, bool includeAgentJobSteps, CancellationToken cancellationToken)
+        private List<string> GetDatabasesToSearch(string connectionString, string databaseName, bool allDatabases)
+        {
+            var list = new List<string>();
+
+            SqlConnectionStringBuilder builder = new SqlConnectionStringBuilder(connectionString)
+            {
+                InitialCatalog = "master"
+            };
+
+            using (var conn = new SqlConnection(builder.ConnectionString))
+            {
+                conn.Open();
+
+                if (allDatabases)
+                {
+                    string sql = @"
+
+                    SELECT [name]
+                    FROM sys.databases
+                    WHERE [name] <> 'tempdb'
+                      AND [state] = 0 --ONLINE
+                      AND [user_access] = 0 --MULTI_USER
+                      AND HAS_DBACCESS([name]) = 1
+                    ORDER BY [name];
+
+                    ";
+
+                    using (var cmd = new SqlCommand(sql, conn))
+                    using (var reader = cmd.ExecuteReader())
+                    {
+                        while (reader.Read())
+                        {
+                            list.Add(reader.GetString(0));
+                        }
+                    }
+                }
+                else
+                {
+                    list.Add(databaseName);
+                }
+            }
+
+            return list;
+        }
+
+        private async Task<DataTable> SearchDatabaseAsync(string connectionString, string databaseName, string searchText, bool useWildcards, bool includeProcs, bool includeViews, bool includeFunctions, bool includeTables, bool includeAgentJobSteps, CancellationToken cancellationToken)
         {
 
-            DataTable result = new DataTable();
+            DataTable result = BuildResultTable();
 
-            string definitionSql = @"
+            string definitionSql = $@"
 SELECT
     DB_NAME() AS DatabaseName,
     CASE
@@ -322,7 +323,7 @@ WHERE (
   AND m.[definition] LIKE @pattern ESCAPE '!'
   AND o.is_ms_shipped = 0 ;";
 
-            string tableSql = @"
+           string tableSql = $@"
 SELECT
     DB_NAME() AS DatabaseName,
     'Table' AS ObjectType,
@@ -339,7 +340,7 @@ INNER JOIN sys.schemas s ON s.schema_id = t.schema_id
 WHERE @includeTables = 1
   AND t.[name] LIKE @pattern ESCAPE '!';";
 
-            string columnSql = @"
+            string columnSql = $@"
 SELECT
     DB_NAME() AS DatabaseName,
     'Table' AS ObjectType,
@@ -357,7 +358,7 @@ INNER JOIN sys.columns c ON c.object_id = t.object_id
 WHERE @includeTables = 1
   AND c.[name] LIKE @pattern ESCAPE '!';";
 
-            string parameterSql = @"
+            string parameterSql = $@"
 SELECT
     DB_NAME() AS DatabaseName,
     CASE
@@ -392,7 +393,6 @@ SELECT
     j.[name] + N' / Step ' + CONVERT(varchar(12), js.step_id) + N' - ' + js.step_name AS ObjectName,
     'JobStep' AS MatchLocation,
     js.[command] AS SourceText,
-    js.step_name AS StepName,
     N'msdb' AS ScriptDatabaseName,
     N'dbo' AS ScriptSchemaName,
     j.[name] AS ScriptObjectName,
@@ -401,7 +401,9 @@ FROM dbo.sysjobs j
 INNER JOIN dbo.sysjobsteps js ON js.job_id = j.job_id
 WHERE js.[command] LIKE @pattern ESCAPE '!'
    OR js.step_name LIKE @pattern ESCAPE '!'
-   OR j.[name] LIKE @pattern ESCAPE '!';";
+   OR j.[name] LIKE @pattern;";
+
+            string pattern = BuildPattern(searchText, useWildcards);
 
             SqlConnectionStringBuilder builder = new SqlConnectionStringBuilder(connectionString)
             {
@@ -412,23 +414,15 @@ WHERE js.[command] LIKE @pattern ESCAPE '!'
             {
                 await conn.OpenAsync(cancellationToken);
 
-                if (includeAgentJobSteps)
-                {
+                await ExecuteSearchQueryAsync(conn, definitionSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
+                await ExecuteSearchQueryAsync(conn, tableSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
+                await ExecuteSearchQueryAsync(conn, columnSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
+                await ExecuteSearchQueryAsync(conn, parameterSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
+
+                
+                if (databaseName == "msdb" && includeAgentJobSteps)
                     await ExecuteSearchQueryAsync(conn, agentJobsSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
-                }
-                else
-                {
-                    if (includeProcs || includeViews || includeFunctions)
-                    {
-                        await ExecuteSearchQueryAsync(conn, definitionSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
-                        await ExecuteSearchQueryAsync(conn, parameterSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
-                    }
-                    if (includeTables)
-                    {
-                        await ExecuteSearchQueryAsync(conn, tableSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
-                        await ExecuteSearchQueryAsync(conn, columnSql, pattern, includeProcs, includeViews, includeFunctions, includeTables, result, cancellationToken);
-                    }
-                }
+
             }
 
             return result;
@@ -447,24 +441,80 @@ WHERE js.[command] LIKE @pattern ESCAPE '!'
 
                 using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
                 {
-                    // Read in the background with cancellation even after the first row.
-                    // SQL Server returns different declared widths for type literals.
-                    // Use unconstrained strings so one result does not truncate another.
-                    if (aggregateResult.Columns.Count == 0)
+                    if (reader.HasRows)
                     {
-                        for (int i = 0; i < reader.FieldCount; i++)
-                            aggregateResult.Columns.Add(reader.GetName(i), typeof(string));
-                    }
-                    while (await reader.ReadAsync(cancellationToken))
-                    {
-                        var row = aggregateResult.NewRow();
-                        for (int i = 0; i < reader.FieldCount; i++)
-                            row[reader.GetName(i)] = reader[i];
-                        aggregateResult.Rows.Add(row);
+                        var chunk = new DataTable();
+                        chunk.Load(reader);
+                        aggregateResult.Merge(chunk, true, MissingSchemaAction.Add);
                     }
                 }
             }
         }
+        private static string BuildPattern(string text, bool useWildcards)
+        {
+
+            string escaped = text.Replace("!", "!!");
+
+            if (useWildcards)
+            {
+                return escaped;
+            }
+
+            escaped = escaped
+                .Replace("%", "!%")
+                .Replace("_", "!_")
+                .Replace("[", "![");
+
+            return $"%{escaped}%";
+        }
+
+        private static string BuildPreview(string sourceText, string searchText, bool useWildcards)
+        {
+            if (string.IsNullOrEmpty(sourceText))
+            {
+                return string.Empty;
+            }
+
+            if (!useWildcards)
+            {
+                int index = sourceText.IndexOf(searchText, StringComparison.OrdinalIgnoreCase);
+                if (index >= 0)
+                {
+                    int start = Math.Max(0, index - 40);
+                    int length = Math.Min(sourceText.Length - start, searchText.Length + 80);
+                    string snippet = sourceText.Substring(start, length).Replace(Environment.NewLine, " ");
+                    int snippetIndex = snippet.IndexOf(searchText, StringComparison.OrdinalIgnoreCase);
+                    if (snippetIndex >= 0)
+                    {
+                        return snippet.Substring(0, snippetIndex) + "[" + snippet.Substring(snippetIndex, searchText.Length) + "]" + snippet.Substring(snippetIndex + searchText.Length);
+                    }
+
+                    return snippet;
+                }
+            }
+
+            return sourceText.Length > 120
+                ? sourceText.Substring(0, 120).Replace(Environment.NewLine, " ") + "..."
+                : sourceText.Replace(Environment.NewLine, " ");
+        }
+
+
+        private void CheckBox_WholeWord_Checked(object sender, RoutedEventArgs e)
+        {
+            if (CheckBox_WholeWord.IsChecked == true)
+            {
+                CheckBox_UseWildcards.IsChecked = false;
+            }
+        }
+
+        private void CheckBox_UseWildcards_Checked(object sender, RoutedEventArgs e)
+        {
+            if (CheckBox_UseWildcards.IsChecked == true)
+            {
+                CheckBox_WholeWord.IsChecked = false;
+            }
+        }
+
         private bool AnyTypeSelected()
         {
             return CheckBox_StoredProcedures.IsChecked == true
@@ -478,11 +528,11 @@ WHERE js.[command] LIKE @pattern ESCAPE '!'
         {
             ThreadHelper.ThrowIfNotOnUIThread();
             if (navigationCancellationTokenSource != null || searchCancellationTokenSource != null
-                || !(DataGrid_SearchResults.SelectedItem is DataRowView row)
-                || resultTarget == null) return;
+                || !(sender is Button button) || !(button.DataContext is DataRowView row)
+                || string.IsNullOrEmpty(resultConnectionString)) return;
 
             // Capture the result and its connection before changing SSMS focus.
-            var captured = resultTarget;
+            string connectionString = resultConnectionString;
             var package = AxialSqlToolsPackage.PackageInstance;
             using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(package.DisposalToken))
             using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation.Token))
@@ -490,7 +540,6 @@ WHERE js.[command] LIKE @pattern ESCAPE '!'
                 navigationCancellationTokenSource = cancellation;
                 timeout.CancelAfter(TimeSpan.FromSeconds(30));
                 DataGrid_SearchResults.IsEnabled = false;
-                UpdateActions();
                 SearchInputsGrid.IsEnabled = false;
                 Button_SelectConnection.IsEnabled = false;
                 TextBlock_NavigationStatus.Text = "Opening in Object Explorer...";
@@ -502,7 +551,7 @@ WHERE js.[command] LIKE @pattern ESCAPE '!'
                     var explorer = ServiceCache.ServiceProvider.GetService(typeof(IObjectExplorerService)) as IObjectExplorerService;
                     if (explorer == null)
                         throw new InvalidOperationException("Object Explorer is unavailable. Open it from the View menu and try again.");
-                    var host = new SsmsObjectExplorerNavigationHost(explorer, captured.ForObject(target).ConnectionString);
+                    var host = new SsmsObjectExplorerNavigationHost(explorer, connectionString);
                     await ObjectExplorerNavigation.NavigateAsync(host, target, timeout.Token);
                     TextBlock_NavigationStatus.Text = "Selected " + target.ObjectName + " in Object Explorer.";
                 }
@@ -522,113 +571,97 @@ WHERE js.[command] LIKE @pattern ESCAPE '!'
                 {
                     navigationCancellationTokenSource = null;
                     DataGrid_SearchResults.IsEnabled = true;
-                    UpdateActions();
                     SearchInputsGrid.IsEnabled = true;
                     Button_SelectConnection.IsEnabled = true;
                 }
             }
         }
 
-        private void SelectRow(object sender, MouseButtonEventArgs e)
-        {
-            if (e.OriginalSource is DependencyObject source)
-                DataGrid_SearchResults.SelectedItem = (ItemsControl.ContainerFromElement(DataGrid_SearchResults, source) as DataGridRow)?.Item;
-        }
-
-        private void ResultMenuOpened(object sender, RoutedEventArgs e)
-        {
-            ExploreItem.IsEnabled = Explore.IsEnabled;
-            ScriptItem.IsEnabled = Script.IsEnabled;
-            ScriptItem.Visibility = Script.Visibility;
-            ManageItem.IsEnabled = Manage.IsEnabled;
-            ManageItem.Visibility = Manage.Visibility;
-            CopyItem.IsEnabled = Copy.IsEnabled;
-            CopyItem.Header = Copy.Content;
-        }
-
-        private void ManageJob(object sender, RoutedEventArgs e)
+        private void Button_ScriptResult_Click(object sender, RoutedEventArgs e)
         {
             ThreadHelper.ThrowIfNotOnUIThread();
-            if (!(DataGrid_SearchResults.SelectedItem is DataRowView row) || !Manage.IsEnabled) return;
+
+            if (!(sender is Button button) || !(button.DataContext is DataRowView rowView))
+            {
+                return;
+            }
+
             try
-            {
-                var job = QuickSearchNavigationTarget.FromResult(row.Row);
-                if (job.TypeDesc != "SQL_AGENT_JOB") return;
-                var selection = JobQuickView.JobQuickViewSelection.FromSearch(resultJobConnection,
-                    resultTarget.ForObject(job).DataSource, job.ObjectName);
-                AxialSqlToolsPackage.PackageInstance.QuickManage.Open(selection);
-            }
-            catch (Exception ex) { TextBlock_NavigationStatus.Text = "Quick Manage failed. " + ex.Message; }
-        }
+            { 
+                string databaseName = rowView["ScriptDatabaseName"]?.ToString();
+                string schemaName = rowView["ScriptSchemaName"]?.ToString();
+                string objectName = rowView["ScriptObjectName"]?.ToString();
 
-        private void UpdateActions()
-        {
-            var row = DataGrid_SearchResults.SelectedItem as DataRowView;
-            bool available = row != null && searchCancellationTokenSource == null && navigationCancellationTokenSource == null;
-            Explore.IsEnabled = Copy.IsEnabled = available;
-            bool job = row?["MatchLocation"] as string == "JobStep";
-            Script.Visibility = job ? Visibility.Collapsed : Visibility.Visible;
-            Script.IsEnabled = available && !job;
-            Manage.Visibility = job && resultJobConnection != null && AxialSqlToolsPackage.PackageInstance?.QuickManage != null
-                ? Visibility.Visible : Visibility.Collapsed;
-            Manage.IsEnabled = available && Manage.Visibility == Visibility.Visible;
-            Copy.Content = job ? "Copy step command" : "Copy source";
-        }
+                string matchLocation = rowView["MatchLocation"]?.ToString();
 
-        private void CopySource(object sender, RoutedEventArgs e)
-        {
-            try { Clipboard.SetText(SqlEditor.Text); }
-            catch (Exception ex) { TextBlock_NavigationStatus.Text = ex.Message; }
-        }
-
-        private async void Button_ScriptResult_Click(object sender, RoutedEventArgs e)
-        {
-            ThreadHelper.ThrowIfNotOnUIThread();
-            if (!(DataGrid_SearchResults.SelectedItem is DataRowView row) || !Script.IsEnabled) return;
-            using (var cancellation = CancellationTokenSource.CreateLinkedTokenSource(AxialSqlToolsPackage.PackageInstance.DisposalToken))
-            {
-                navigationCancellationTokenSource = cancellation;
-                DataGrid_SearchResults.IsEnabled = SearchInputsGrid.IsEnabled = Button_SelectConnection.IsEnabled = false;
-                UpdateActions();
-                try
+                if (matchLocation == "JobStep")
                 {
-                    var target = QuickSearchNavigationTarget.FromResult(row.Row);
-                    var builder = resultTarget.ForObject(target);
-                    TextBlock_NavigationStatus.Text = "Scripting " + target.DisplayName + "...";
-                    string sql = await Task.Run(() => ScriptObjectDefinition.ScriptResolvedObject(builder.ConnectionString, target), cancellation.Token);
-                    cancellation.Token.ThrowIfCancellationRequested();
-                    ThreadHelper.ThrowIfNotOnUIThread();
-                    NewQueryEditor.Open(sql, builder);
-                    TextBlock_NavigationStatus.Text = "Opened " + target.DisplayName;
+                    MessageBox.Show($"TODO - WIP", "WIP");
+                    return;
                 }
-                catch (OperationCanceledException) { TextBlock_NavigationStatus.Text = "Scripting canceled."; }
-                catch (Exception ex) { TextBlock_NavigationStatus.Text = "Scripting failed. " + ex.Message; }
-                finally
-                {
-                    navigationCancellationTokenSource = null;
-                    DataGrid_SearchResults.IsEnabled = SearchInputsGrid.IsEnabled = Button_SelectConnection.IsEnabled = true;
-                    UpdateActions();
-                }
+
+                string selectedObjectName = $"[{databaseName}].[{schemaName}].[{objectName}]";
+
+                string fullScriptResult = ScriptObjectDefinition.GetText(AxialSqlToolsPackage.PackageInstance, selectedObjectName);
+
+                var connectionInfo = ScriptFactoryAccess.GetCurrentConnectionInfo();
+
+                ServiceCache.ScriptFactory.CreateNewBlankScript(ScriptType.Sql, connectionInfo.ActiveConnectionInfo, null);
+
+                EnvDTE.TextDocument doc = (EnvDTE.TextDocument)ServiceCache.ExtensibilityModel.Application.ActiveDocument.Object(null);
+
+                doc.EndPoint.CreateEditPoint().Insert(fullScriptResult);
             }
+            catch(Exception ex)
+            {
+                MessageBox.Show($"Scripting failed: {ex.Message}", "Script Object");
+            }           
+
         }
 
         private void DataGrid_SearchResults_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            UpdateActions();
-            textMarkerService.RemoveAll();
-            SqlEditor.Text = (DataGrid_SearchResults.SelectedItem as DataRowView)?["SourceText"] as string ?? string.Empty;
-            SqlEditor.ScrollToHome();
-            if (resultExpression == null || SqlEditor.Text.Length == 0) return;
-            try
+            ThreadHelper.ThrowIfNotOnUIThread();
+
+            if (!(DataGrid_SearchResults.SelectedItem is DataRowView rowView))
             {
-                var match = resultExpression.Match(SqlEditor.Text);
-                if (match.Success) SqlEditor.ScrollToLine(SqlEditor.Document.GetLineByOffset(match.Index).LineNumber);
-                for (int i = 0; i < 250 && match.Success; i++, match = match.NextMatch())
-                    if (match.Length > 0) textMarkerService.Create(match.Index, match.Length);
+                return;
             }
-            catch (RegexMatchTimeoutException)
+
+            try
+            {               
+                SqlEditor.Text = rowView["SourceText"]?.ToString();
+
+                textMarkerService.RemoveAll();
+
+                string input = TextBox_SearchText.Text ?? string.Empty;
+
+                Regex regex;
+
+                if (CheckBox_UseWildcards.IsChecked == true)
+                {
+                    // Convert SQL LIKE wildcards to regex
+                    string regexPattern = Regex.Escape(input)
+                        .Replace(@"\%", ".*")
+                        .Replace(@"\_", ".");
+
+                    regex = new Regex(regexPattern, RegexOptions.IgnoreCase);
+                }
+                else
+                {
+                    // Simple substring search like LIKE '%text%'
+                    regex = new Regex(Regex.Escape(input), RegexOptions.IgnoreCase);
+                }
+
+                foreach (Match match in regex.Matches(SqlEditor.Text))
+                {
+                    textMarkerService.Create(match.Index, match.Length);
+                }
+
+            }
+            catch
             {
-                TextBlock_NavigationStatus.Text = "The source is available without match highlighting.";
+                SqlEditor.Text = string.Empty;
             }
         }
 
@@ -646,7 +679,6 @@ WHERE js.[command] LIKE @pattern ESCAPE '!'
             table.Columns.Add("ScriptObjectName", typeof(string));
             table.Columns.Add("SourceText", typeof(string));
             table.Columns.Add("NavigationTypeDesc", typeof(string));
-            table.Columns.Add("QualifiedObject", typeof(string));
             return table;
         }
     }

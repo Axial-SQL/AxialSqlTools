@@ -3,6 +3,8 @@ using Microsoft.VisualStudio.Shell.Interop;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.Design;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Input;
 using Task = System.Threading.Tasks.Task;
 
@@ -52,22 +54,17 @@ namespace AxialSqlTools
         {
             ThreadHelper.ThrowIfNotOnUIThread();
 
-            try { await ExecuteAsync(); }
-            catch (Exception ex)
-            {
-                VsShellUtilities.ShowMessageBox(package, ex.Message, "Export failed", OLEMSGICON.OLEMSGICON_CRITICAL,
-                    OLEMSGBUTTON.OLEMSGBUTTON_OK, OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
-            }
+            await ExecuteAsync();
         }
 
         private async Task ExecuteAsync()
         {
             await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
 
-            // Shift alone overrides the source query preference.
+            // ponytail: Shift alone overrides the setting; shortcut modifiers do not.
             bool isShiftPressed = Keyboard.Modifiers == ModifierKeys.Shift;
 
-            List<System.Data.DataTable> dataTables = GridAccess.GetDataTables(failOnError: true);
+            List<System.Data.DataTable> dataTables = GridAccess.GetDataTables();
             if (dataTables.Count == 0)
             {
                 VsShellUtilities.ShowMessageBox(
@@ -105,11 +102,40 @@ namespace AxialSqlTools
                 return;
             }
 
-            var dialog = new GoogleSheetsExportSuccessDialog(dataTables, settings, isShiftPressed)
+            try
             {
-                Owner = System.Windows.Application.Current?.MainWindow
-            };
-            dialog.Show();
+                var result = await GoogleSheetsExport.ExportToNewSpreadsheetAsync(dataTables, settings, isShiftPressed, CancellationToken.None);
+
+                if (string.IsNullOrEmpty(result.SpreadsheetUrl))
+                {
+                    VsShellUtilities.ShowMessageBox(
+                        this.package,
+                        "The data has been exported to Google Sheets.",
+                        "Export Complete",
+                        OLEMSGICON.OLEMSGICON_INFO,
+                        OLEMSGBUTTON.OLEMSGBUTTON_OK,
+                        OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+                }
+                else
+                {
+                    var dialog = new GoogleSheetsExportSuccessDialog(result.SpreadsheetUrl, result.SpreadsheetTitle)
+                    {
+                        Owner = System.Windows.Application.Current?.MainWindow
+                    };
+
+                    dialog.ShowDialog();
+                }
+            }
+            catch (Exception ex)
+            {
+                VsShellUtilities.ShowMessageBox(
+                    this.package,
+                    $"Export failed: {ex.Message}",
+                    "Export Failed",
+                    OLEMSGICON.OLEMSGICON_CRITICAL,
+                    OLEMSGBUTTON.OLEMSGBUTTON_OK,
+                    OLEMSGDEFBUTTON.OLEMSGDEFBUTTON_FIRST);
+            }
         }
     }
 }
